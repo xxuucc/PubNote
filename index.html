@@ -112,7 +112,7 @@ mark{ background:var(--accent-weak); color:inherit; border-radius:2px; padding:0
   width:220px; height:36px; padding:0 12px;
   border:1px solid var(--border); border-radius:10px;
   background:var(--surface); color:var(--text-3); font-size:13px;
-  transition:border-color .15s ease-out, box-shadow .15s ease-out;s
+  transition:border-color .15s ease-out, box-shadow .15s ease-out;
 }
 .search-trigger:hover{ border-color:var(--border-strong); box-shadow:var(--shadow-1); }
 .search-trigger .kbd{
@@ -621,12 +621,23 @@ const PAGES = [
   // ↓↓↓ 新增：flutter-ble-guide ↓↓↓
   {
     file: "flutter-ble-guide.html",
-    title: "flutter-ble-guide",
-    desc: "Flutter BLE应用开发全指南",
+    title: "Flutter BLE 应用开发全指南",
+    desc: "从 ATT 原理到可签字协议的完整路径：七层架构、平台权限矩阵、插件选型、M0–M4 里程碑、M1 骨架代码与附录 A 协议模板。",
     cat: "移动开发",
-    tags: ["Android", "补课","iOS","移动开发"],
+    tags: ["Flutter", "BLE", "蓝牙", "协议"],
     date: "2026-11-07",
-    size: "19 KB",
+    size: "114 KB",
+    badge: ""
+  },
+  // ↓↓↓ 新增：蓝牙设备知识拓展 ↓↓↓
+  {
+    file: "蓝牙设备知识拓展.html",
+    title: "蓝牙设备知识拓展",
+    desc: "从 BLE 原理到 HLQLink 链路落地：心智模型、GATT、帧协议、指令总线、重连、OTA、档案写回、诊断与测试。",
+    cat: "移动开发",
+    tags: ["BLE", "蓝牙", "GATT", "帧协议", "HLQLink"],
+    date: "2026-12-06",
+    size: "247 KB",
     badge: "新增"
   }
 ];

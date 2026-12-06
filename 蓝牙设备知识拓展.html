@@ -1,0 +1,1759 @@
+<!doctype html>
+<html lang="zh-CN" data-style="atlas" data-purpose="knowledge">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>蓝牙设备知识拓展</title>
+<meta name="description" content="从 BLE 原理到 HLQLink 链路落地：心智模型、GATT、帧协议、指令总线、重连、OTA、写回、诊断与测试。">
+<style>
+:root {
+  --paper: #ffffff;
+  --bg: #f5f7fa;
+  --ink: #14181d;
+  --muted: #69707a;
+  --accent: #2563eb;
+  --accent-bg: #eaf1ff;
+  --rule: #e3e8ef;
+  --radius: 10px;
+  --font-body: "Inter","PingFang SC","Noto Sans SC",sans-serif;
+  --font-display: var(--font-body);
+  --font-mono: "JetBrains Mono",ui-monospace,monospace;
+  --measure: 74ch;
+  --space: 8px;
+}
+@media (prefers-color-scheme: dark) {
+  :root { color-scheme: dark; }
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0; background: var(--bg); color: var(--ink);
+  font-family: var(--font-body); line-height: 1.75;
+  font-size: 16px; text-wrap: pretty;
+}
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
+a { color: var(--accent); text-decoration-thickness: 1px; text-underline-offset: 3px; }
+code, kbd, pre { font-family: var(--font-mono); font-size: .92em; }
+pre { padding: calc(var(--space) * 2); border: 1px solid var(--rule); border-radius: var(--radius); overflow: auto; }
+h1, h2, h3 { font-family: var(--font-display); line-height: 1.2; text-wrap: balance; margin: 0 0 .4em; }
+h1 { font-size: clamp(2.074rem, 4vw, 3.052rem); letter-spacing: -.02em; }
+h2 { font-size: clamp(1.44rem, 2.4vw, 2rem); }
+h3 { font-size: 1.15rem; }
+p, li { max-width: var(--measure); }
+.num { font-variant-numeric: tabular-nums; }
+
+/* ── 外壳 ───────────────────────────────────────────── */
+.topbar {
+  position: sticky; top: 0; z-index: 20; display: flex; gap: calc(var(--space) * 2);
+  align-items: center; padding: calc(var(--space) * 1.5) calc(var(--space) * 3);
+  background: color-mix(in srgb, var(--paper) 88%, transparent);
+  border-bottom: 1px solid var(--rule); backdrop-filter: blur(28px);
+}
+.topbar .doc-title { font-weight: 600; font-size: .95rem; margin-right: auto; }
+.resume {
+  display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center;
+  padding: 8px calc(var(--space) * 3); font-size: .85rem;
+  background: var(--accent-bg); border-bottom: 1px solid var(--rule); color: var(--ink);
+}
+.resume[hidden] { display: none; }
+.resume-actions { display: flex; gap: 8px; margin-left: auto; }
+.resume button {
+  font: inherit; font-size: .82rem; min-height: 32px; padding: 4px 12px; cursor: pointer;
+  color: var(--ink); background: var(--paper); border: 1px solid var(--rule); border-radius: var(--radius);
+}
+.resume button:hover { border-color: var(--accent); color: var(--accent); }
+.modes { display: flex; gap: 4px; }
+.modes button {
+  font: inherit; font-size: .82rem; padding: 6px 12px; min-height: 34px; cursor: pointer;
+  color: var(--muted); background: transparent; border: 1px solid transparent;
+  border-radius: var(--radius);
+}
+.modes button[aria-pressed="true"] { color: var(--accent); border-color: var(--accent); }
+.progress { position: fixed; inset: 0 auto auto 0; height: 2px; background: var(--accent); width: 0; z-index: 30; }
+
+.layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0; max-width: 1240px; margin: 0 auto;
+  padding: calc(var(--space) * 6) calc(var(--space) * 4) calc(var(--space) * 12); }
+
+/* ── 快捷导航目录（同一套标记，三种皮肤）────────────────────
+   目标：随时知道"在哪 / 能去哪"，但不和正文抢注意力。
+   共同点：低对比、细线、当前项才上强调色；打印与演示模式下隐藏。 */
+.toc { font-size: .82rem; }
+.toc a { display: flex; align-items: baseline; gap: 8px; text-decoration: none;
+  color: var(--muted); border-left: 2px solid transparent; }
+.toc-num { font-variant-numeric: tabular-nums; font-size: .74em; opacity: .7;
+  font-family: var(--font-mono); letter-spacing: .02em; }
+.toc-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.toc a[aria-current="true"] { color: var(--ink); font-weight: 600; }
+.toc a[aria-current="true"] .toc-num { opacity: 1; color: var(--accent); }
+.toc a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* rail：左侧贴边细栏（瑞士网格 / 终端 / 图谱） */
+body[data-toc="rail"] .layout { grid-template-columns: 168px minmax(0, 1fr); gap: calc(var(--space) * 5); }
+body[data-toc="rail"] .toc { position: sticky; top: 88px; align-self: start; max-height: calc(100vh - 140px); overflow: auto;
+  scrollbar-width: none; }
+body[data-toc="rail"] .toc::-webkit-scrollbar { display: none; }
+body[data-toc="rail"] .toc a { padding: 6px 0 6px 10px; border-left-color: var(--rule); line-height: 1.35; }
+body[data-toc="rail"] .toc a[aria-current="true"] { border-left-color: var(--accent); }
+body[data-toc="rail"] .toc a:hover { color: var(--ink); border-left-color: var(--ink-muted); }
+
+/* pill：顶部吸附胶囊条（笔记 / 玻璃拟态）——不占版心，滚动才显现 */
+body[data-toc="pill"] .layout { padding-top: calc(var(--space) * 3); }
+body[data-toc="pill"] .toc { position: sticky; top: 52px; z-index: 15; display: flex; gap: 4px;
+  overflow-x: auto; scrollbar-width: none; padding: 5px; margin: 0 0 calc(var(--space) * 3);
+  background: color-mix(in srgb, var(--paper) 82%, transparent);
+  border: 1px solid var(--rule); border-radius: 999px;
+  backdrop-filter: blur(16px); box-shadow: 0 8px 24px -22px rgba(0,0,0,.45); }
+body[data-toc="pill"] .toc::-webkit-scrollbar { display: none; }
+body[data-toc="pill"] .toc a { border: 1px solid transparent; border-radius: 999px; padding: 5px 10px; flex: 0 0 auto; }
+body[data-toc="pill"] .toc a[aria-current="true"] { background: var(--accent-bg); border-color: color-mix(in srgb, var(--accent) 30%, transparent); }
+body[data-toc="pill"] .toc a:hover { color: var(--ink); }
+
+/* margin：版心外侧编号（杂志）——只在够宽时出现，正文零侵入 */
+body[data-toc="margin"] .layout { padding-left: calc(var(--space) * 12); }
+body[data-toc="margin"] .toc { position: fixed; top: 128px; left: max(16px, calc((100vw - 1240px) / 2 + 10px));
+  width: 68px; display: flex; flex-direction: column; gap: 10px; z-index: 12; }
+body[data-toc="margin"] .toc a { border: 0; padding: 0; gap: 0; }
+body[data-toc="margin"] .toc .toc-label { display: none; }
+body[data-toc="margin"] .toc .toc-num { font-size: .8rem; font-family: var(--font-mono); opacity: .55; }
+body[data-toc="margin"] .toc a[aria-current="true"] .toc-num { opacity: 1; }
+body[data-toc="margin"] .toc a[aria-current="true"] .toc-num::after { content: ' —'; color: var(--accent); }
+main { min-width: 0; }
+.chapter { padding: calc(var(--space) * 6) 0; border-top: 1px solid var(--rule); }
+.chapter:first-of-type { border-top: 0; padding-top: 0; }
+.lede { font-size: 1.05rem; color: var(--muted); }
+.card { border: 1px solid var(--rule); border-radius: var(--radius); padding: calc(var(--space) * 3); margin: calc(var(--space) * 3) 0; }
+.l2 { margin: calc(var(--space) * 2) 0; padding-left: 1.1em; }
+details { border-top: 1px solid var(--rule); padding: calc(var(--space) * 1.5) 0; }
+details > summary { cursor: pointer; color: var(--accent); font-size: .9rem; }
+figure { margin: calc(var(--space) * 4) 0; }
+figure svg { width: 100%; height: auto; display: block; }
+figcaption { font-size: .82rem; color: var(--muted); margin-top: var(--space); }
+mark { background: var(--accent-bg); color: inherit; padding: 0 .2em; border-radius: 2px; }
+.quiz li { margin: var(--space) 0; }
+
+/* ── 三种模式 ───────────────────────────────────────── */
+body[data-mode="deck"] .layout { grid-template-columns: minmax(0, 1fr); max-width: 980px; }
+body[data-mode="deck"] .toc { display: none; }
+body[data-mode="deck"] .chapter { display: none; border: 0; padding: 0; min-height: 62vh; }
+body[data-mode="deck"] .chapter.is-current { display: block; }
+body[data-mode="learn"] .chapter .quiz summary { color: var(--ink); }
+.done { display: inline-flex; align-items: center; gap: 6px; font-size: .8rem; color: var(--muted); }
+
+@media (max-width: 920px) {
+  /* 注意：这里要用 body[data-toc] 提权，否则被上面的 rail 栅格规则压住 */
+  body[data-toc] .layout { grid-template-columns: minmax(0, 1fr);
+    padding: calc(var(--space) * 4) calc(var(--space) * 2) calc(var(--space) * 10); }
+  /* 统一回落成顶部胶囊：不占版心、可横滑 */
+  body[data-toc] .toc { position: sticky; top: 48px; z-index: 15; display: flex; gap: 4px;
+    overflow-x: auto; scrollbar-width: none; flex-direction: row; width: auto; left: auto;
+    padding: 4px; margin: 0 0 calc(var(--space) * 3);
+    background: color-mix(in srgb, var(--paper) 86%, transparent);
+    border: 1px solid var(--rule); border-radius: 999px; backdrop-filter: blur(14px); }
+  body[data-toc] .toc::-webkit-scrollbar { display: none; }
+  body[data-toc] .toc a { flex: 0 0 auto; border: 1px solid transparent; border-radius: 999px; padding: 5px 10px; }
+  body[data-toc] .toc .toc-label { display: inline; }
+  body[data-toc] .toc a[aria-current="true"] { background: var(--accent-bg);
+    border-color: color-mix(in srgb, var(--accent) 30%, transparent); }
+  body[data-toc] .toc a[aria-current="true"] .toc-num::after { content: ''; }
+}
+@media print {
+  .topbar, .toc, .progress, .modes { display: none !important; }
+  .layout { display: block; max-width: none; padding: 0; }
+  .chapter { display: block !important; break-inside: avoid; }
+  details { display: block; }
+  details > *:not(summary) { display: block; }
+  a { color: inherit; text-decoration: none; }
+}
+
+/* ── 文档正文补充 ───────────────────────────────────── */
+.chapter h3 { margin-top: calc(var(--space) * 4); }
+.chapter h4 { font-size: 1rem; color: var(--muted); margin: calc(var(--space) * 3) 0 calc(var(--space) * 1); }
+.chapter p { margin: 0 0 .9em; }
+.chapter ul, .chapter ol { max-width: var(--measure); padding-left: 1.3em; }
+.chapter li { margin: .35em 0; }
+.table-wrap { overflow-x: auto; margin: calc(var(--space) * 2) 0; border: 1px solid var(--rule); border-radius: var(--radius); }
+table { border-collapse: collapse; width: 100%; font-size: .92rem; }
+th, td { padding: .55em .8em; border-bottom: 1px solid var(--rule); text-align: left; vertical-align: top; }
+th { background: color-mix(in srgb, var(--accent) 8%, var(--paper)); font-weight: 600; white-space: nowrap; }
+tbody tr:last-child td { border-bottom: 0; }
+blockquote.lede { border-left: 3px solid var(--accent); margin: calc(var(--space) * 2) 0; padding: 0 0 0 calc(var(--space) * 2); }
+blockquote.lede p { margin: .3em 0; }
+pre code { display: block; }
+.mermaid-hint { font-size: .82rem; color: var(--muted); margin: calc(var(--space) * 1.5) 0 -.5em; }
+details.quiz { border: 1px solid var(--rule); border-radius: var(--radius); padding: calc(var(--space) * 2); margin: calc(var(--space) * 2) 0; }
+details.quiz summary { cursor: pointer; color: var(--accent); font-weight: 600; }
+details.quiz summary h3 { display: inline; font-size: 1rem; margin: 0; color: inherit; }
+figure { margin: calc(var(--space) * 3) 0; padding: calc(var(--space) * 2); border: 1px solid var(--rule); border-radius: var(--radius); }
+figure svg { width: 100%; height: auto; display: block; }
+figcaption { margin-top: var(--space); font-size: .85rem; color: var(--muted); }
+hr { border: 0; border-top: 1px solid var(--rule); margin: calc(var(--space) * 4) 0; }
+</style>
+</head>
+<body data-mode="atlas" data-toc="rail">
+<div class="progress" id="progress" aria-hidden="true"></div>
+
+<header class="topbar">
+  <span class="doc-title">蓝牙设备知识拓展</span>
+  <div class="modes" role="group" aria-label="阅读模式">
+    <button type="button" data-mode-btn="deck" aria-pressed="false">演示</button>
+    <button type="button" data-mode-btn="atlas" aria-pressed="true">查阅</button>
+    <button type="button" data-mode-btn="learn" aria-pressed="false">学习</button>
+  </div>
+  <span class="done" data-progress-label>已学 0 / 0</span>
+</header>
+
+<div class="resume" data-resume hidden>
+  <span data-resume-text>已回到上次阅读位置</span>
+  <span class="resume-actions">
+    <button type="button" data-resume-top>回到开头</button>
+    <button type="button" data-resume-close aria-label="关闭提示">✕</button>
+  </span>
+</div>
+
+<div class="layout">
+  <nav class="toc" data-toc-nav aria-label="目录">
+    <a href="#ch-0"><span class="toc-num">00</span><span class="toc-label">怎么用这份文档</span></a>
+    <a href="#ch-1"><span class="toc-num">01</span><span class="toc-label">建立 BLE 心智模型</span></a>
+    <a href="#ch-2"><span class="toc-num">02</span><span class="toc-label">一次完整交互的生命周期</span></a>
+    <a href="#ch-3"><span class="toc-num">03</span><span class="toc-label">GATT：BLE 的“小型数据库”</span></a>
+    <a href="#ch-4"><span class="toc-num">04</span><span class="toc-label">广播与扫描</span></a>
+    <a href="#ch-5"><span class="toc-num">05</span><span class="toc-label">连接与发现：从“看到”到“可用”</span></a>
+    <a href="#ch-6"><span class="toc-num">06</span><span class="toc-label">数据链路：写入、通知、分片与流控</span></a>
+    <a href="#ch-7"><span class="toc-num">07</span><span class="toc-label">帧协议：为什么 BLE 之上还要一层</span></a>
+    <a href="#ch-8"><span class="toc-num">08</span><span class="toc-label">指令总线：并发、超时、重试、幂等</span></a>
+    <a href="#ch-9"><span class="toc-num">09</span><span class="toc-label">连接管理：断连、重连、前后台</span></a>
+    <a href="#ch-10"><span class="toc-num">10</span><span class="toc-label">安全与配对：系统配对 vs 应用层绑定</span></a>
+    <a href="#ch-11"><span class="toc-num">11</span><span class="toc-label">设备差异与协议插件</span></a>
+    <a href="#ch-12"><span class="toc-num">12</span><span class="toc-label">OTA：为什么它是红线</span></a>
+    <a href="#ch-13"><span class="toc-num">13</span><span class="toc-label">档案写回：BLE 上的事务</span></a>
+    <a href="#ch-14"><span class="toc-num">14</span><span class="toc-label">诊断与排障</span></a>
+    <a href="#ch-15"><span class="toc-num">15</span><span class="toc-label">测试策略：没有真机也能把逻辑测透</span></a>
+    <a href="#ch-16"><span class="toc-num">16</span><span class="toc-label">性能与功耗</span></a>
+    <a href="#ch-17"><span class="toc-num">17</span><span class="toc-label">典型难点与解决方案</span></a>
+    <a href="#ch-18"><span class="toc-num">18</span><span class="toc-label">术语表与速查</span></a>
+    <a href="#ch-appendix-a"><span class="toc-num">A</span><span class="toc-label">附录 A：帧样例速查</span></a>
+    <a href="#ch-appendix-b"><span class="toc-num">B</span><span class="toc-label">附录 B：参数速查</span></a>
+    <a href="#ch-appendix-c"><span class="toc-num">C</span><span class="toc-label">附录 C：FAQ</span></a>
+    <a href="#ch-appendix-d"><span class="toc-num">D</span><span class="toc-label">附录 D：待确认项与风险映射</span></a>
+    <a href="#ch-appendix-e"><span class="toc-num">E</span><span class="toc-label">附录 E：练习答案</span></a>
+    <a href="#ch-appendix-f"><span class="toc-num">F</span><span class="toc-label">附录 F：维护与变更记录</span></a>
+  </nav>
+
+  <main>
+
+    <section class="chapter" id="ch-0" aria-labelledby="ch-0-h">
+<h2 id="ch-0-h">00 · 怎么用这份文档</h2>
+<h3 id="0-1-这份文档解决什么问题">0.1 这份文档解决什么问题</h3>
+<p>第一次接触蓝牙的人，通常会在三个地方卡住：</p>
+<ol><li><strong>概念太多</strong>：广播、连接、GATT、服务、特征、通知、MTU、配对、绑定……每个词都认识，连起来不知道在说什么。</li><li><strong>系统行为不直观</strong>：明明“连接成功”了，却写不进去；明明“已订阅”，断线后却又收不到；明明“有信号”，扫描列表却是空的。</li><li><strong>项目代码看不懂</strong>：为什么要分 L1–L4？为什么一个 <code>solve</code> 要经过 <code>DeviceSession</code>、<code>CommandBus</code>、<code>FrameCodec</code> 这么多层？为什么不能直接 <code>peripheral.writeValue</code>？</li></ol>
+<p>这份文档按“<strong>先建立模型 → 再看完整流程 → 再拆每一层 → 最后练排障</strong>”的顺序组织。读完你应该能回答：</p>
+<ul class="l2"><li>手机和设备之间到底发生了什么？</li><li>为什么 HLQLink 要有连接状态机和指令总线？</li><li>为什么帧协议、CRC、分片、重连、State Restoration 都不能省？</li><li>出问题时，应该先看哪一层，拿什么证据？</li><li>哪些东西是已经确认的，哪些是<strong>不能猜</strong>的？</li></ul>
+<h3 id="0-2-事实分级">0.2 事实分级</h3>
+<p>BLE 文档最容易犯的错，是把“某台设备的行为”写成“BLE 的规律”，或者把“待确认的协议”写成“已实现”。本文统一用下面的分级：</p>
+<div class="table-wrap"><table><thead><tr><th>标记</th><th>含义</th><th>以谁为准</th><th>你可以怎么用</th></tr></thead><tbody><tr><td><strong>【冻结】</strong></td><td>架构/契约已锁定，改动必须走架构决策记录</td><td><code>架构规范.md</code>、<code>docs/architecture-decision-records/</code></td><td>直接按它写代码；冲突时停止并提决策</td></tr><tr><td><strong>【已确认】</strong></td><td>协议说明书 V2.0 或当前代码已经体现</td><td>协议 PDF、<code>BallisticLinkKit</code> 源码</td><td>可以作为实现依据；边界行为仍需真机验证</td></tr><tr><td><strong>【待确认】</strong></td><td>架构 §17 前置条件未满足</td><td><code>架构规范.md</code> §17、<code>docs/codemap/risks.md</code></td><td><strong>禁止发明字节布局/命令</strong>；只能做接口预留与测试替身</td></tr><tr><td><strong>【参考】</strong></td><td>其它项目/资料的做法，不是本项目契约</td><td>对应资料原文</td><td>可以借鉴思路，不能照搬协议</td></tr></tbody></table></div>
+<p>本文中最常见的三个“待确认”：</p>
+<ul class="l2"><li><strong>档案序列化格式</strong>（字段、字节布局、精度、设备可存档案数）：§17#1，风险 <code>R-02</code>。当前只有“参数包”用于即时解算，<strong>不等于</strong>“档案保存”。</li><li><strong>OTA 的 A/B 分区、<code>abortImage</code>、任意 offset 续传、签名</strong>：§17#2，风险 <code>R-06</code>。<code>参考资源/OTA_Updater_iOS</code> 是另一套协议，只能借鉴流程。</li><li><strong>设备稳定身份（SN/芯片 ID）的读取命令</strong>：架构 §5.12 明确当前缺口。<code>CBPeripheral.identifier</code> 不能当业务主键。</li></ul>
+<blockquote class="lede"><p><strong>风险表校准（2026-12-02）</strong>：<code>docs/codemap/risks.md</code> 的 <code>R-01</code> 已关闭——帧协议已由 nRF52832 说明书 V2.0 确认（ADR 0009）；<strong>档案序列化由 <code>R-02</code> 单独跟踪</strong>。若看到旧版本仍写“帧协议未锁定”，以架构 §17#1 和本文附录 D 为准。</p></blockquote>
+<h3 id="0-3-三条阅读路径">0.3 三条阅读路径</h3>
+<div class="table-wrap"><table><thead><tr><th>你的目标</th><th>建议顺序</th><th>预计</th></tr></thead><tbody><tr><td>完全零基础，先建立概念</td><td>§1 → §2 → §3 → §4 → §5 → §6 → §7 → §18</td><td>2–3 小时</td></tr><tr><td>接手 BLE 模块，准备改代码</td><td>§2 → §5 → §6 → §7 → §8 → §9 → §14 → §15</td><td>1.5–2 小时</td></tr><tr><td>线上/真机排障</td><td>§14 → §5.8 → §9.8 → §7.11 → §18.4</td><td>20–40 分钟</td></tr><tr><td>设计评审/风险评审</td><td>§8 → §9 → §10 → §12 → §13 → §17</td><td>1 小时</td></tr></tbody></table></div>
+<p>如果你只有 15 分钟，先读 §1.1、§2.1、§5.4、§7.2、§8.2、§17 的标题，再回到需要的章节。</p>
+<h3 id="0-4-与其它文档的边界">0.4 与其它文档的边界</h3>
+<div class="table-wrap"><table><thead><tr><th>文档</th><th>只负责</th><th>本文如何配合</th></tr></thead><tbody><tr><td><a href="架构规范.md">架构规范.md</a></td><td>分层、依赖红线、BLE L1–L4、状态机、CommandBus 六不变量、OTA 红线、§17/§18</td><td>本文解释“为什么”，不复制契约；冲突时以架构为准</td></tr><tr><td><a href="&lt;参考资源/nRF52832 弹道计算器 - 串口通讯协议说明书.pdf&gt;">协议说明书</a></td><td>字节级协议、命令码、字段区间、设备状态码</td><td>本文给结构图和阅读方法，精确偏移以 PDF/代码为准</td></tr><tr><td><a href="swift开发规范.md">swift开发规范.md</a></td><td>命名、注释、并发、错误、测试、SwiftUI</td><td>本文只讲 BLE 相关写法，不重复通用规范</td></tr><tr><td><a href="项目施工维护指南.md">项目施工维护指南.md</a></td><td>codeMap、功能卡、施工卡、维护节奏</td><td>本文的代码落点可直接对到功能卡 <code>F-04</code></td></tr><tr><td><a href="产品项目设计.md">产品项目设计.md</a> / <a href="UI设计规范.md">UI设计规范.md</a></td><td>设备流程的产品语义、页面与组件取值</td><td>本文只讲 BLE 状态如何映射到 UI，不复制产品/视觉规格</td></tr><tr><td><a href="docs/runbooks/ble-linking.md">BLE 接入 runbook</a></td><td>给新设备接协议插件的操作步骤</td><td>本文讲原理，runbook 讲“三步接入”</td></tr><tr><td><a href="docs/architecture-decision-records/0009-ble-generic-link-architecture.md">ADR 0009</a></td><td>通用链路与协议插件分层</td><td>本文反复引用，不另立一套分层</td></tr><tr><td><a href="docs/architecture-decision-records/0010-state-restoration-persistence.md">ADR 0010</a></td><td>State Restoration 与连接意图持久化</td><td>本文 §5.7 / §9.4 展开</td></tr></tbody></table></div>
+<h3 id="0-5-一张图看懂-hlqlink-ble">0.5 一张图看懂 HLQLink BLE</h3>
+<p class="mermaid-hint">以下为原文 Mermaid 源码（保留原样，便于复制到支持 Mermaid 的环境渲染）</p><pre><code class="lang-mermaid">flowchart TB
+    subgraph APP[&quot;App / Feature&quot;]
+        UI[&quot;SwiftUI 页面&quot;]
+        MODEL[&quot;Feature Model&quot;]
+    end
+
+    subgraph L4[&quot;L4 会话与指令&quot;]
+        SESSION[&quot;DeviceSession（actor）&quot;]
+        BUS[&quot;CommandBus（actor）&quot;]
+    end
+
+    subgraph L3[&quot;L3 帧协议（纯函数）&quot;]
+        FRAME[&quot;FrameCodec / FrameAssembler&quot;]
+        CRC[&quot;CRC16&quot;]
+        BIZ[&quot;BallisticLink（设备门面）&quot;]
+    end
+
+    subgraph L2[&quot;L2 网关&quot;]
+        GW[&quot;CentralGateway（actor）&quot;]
+        SCAN[&quot;Scanner（actor）&quot;]
+        RECONNECT[&quot;ReconnectPolicy&quot;]
+        MTU[&quot;MTUNegotiator / WriteStrategy&quot;]
+    end
+
+    subgraph L1[&quot;L1 传输&quot;]
+        TRANSPORT[&quot;BLETransport（protocol）&quot;]
+        CB[&quot;CoreBluetoothAdapter&quot;]
+    end
+
+    DEVICE[&quot;nRF52832 设备&quot;]
+
+    UI --&gt; MODEL
+    MODEL --&gt; BIZ
+    BIZ --&gt; SESSION
+    SESSION --&gt; BUS
+    BUS --&gt; FRAME
+    FRAME --&gt; CRC
+    BUS --&gt; SESSION
+    SESSION --&gt; GW
+    GW --&gt; TRANSPORT
+    TRANSPORT --&gt; CB
+    CB &lt;--&gt; DEVICE
+    SCAN --&gt; TRANSPORT
+    GW --&gt; RECONNECT
+    SESSION --&gt; MTU</code></pre>
+<p>这张图最重要的三条线：</p>
+<ol><li><strong>UI 不碰 CoreBluetooth</strong>：Feature 只依赖 <code>BallisticLink</code> / <code>DeviceSession</code> 这类门面。</li><li><strong>协议插件不碰连接</strong>：<code>BallisticLinkKit</code> 只做“强类型命令 ↔ 字节”，连接、重连、电源状态全在 <code>CentralGateway</code>。</li><li><strong><code>import CoreBluetooth</code> 只出现在 L1</strong>：这是架构红线，也是测试替身能替换传输层的前提。</li></ol>
+<h3 id="0-6-章节地图">0.6 章节地图</h3>
+<div class="table-wrap"><table><thead><tr><th>章</th><th>主题</th><th>你会得到</th></tr></thead><tbody><tr><td>§1</td><td>BLE 心智模型</td><td>广播/连接/GATT/MTU 的直觉，iOS 的硬限制</td></tr><tr><td>§2</td><td>一次完整交互</td><td>从扫描到命令响应的七阶段，冷启动 vs 系统恢复</td></tr><tr><td>§3</td><td>GATT</td><td>服务/特征/CCCD/属性，HLQLink 的 UUID 映射</td></tr><tr><td>§4</td><td>广播与扫描</td><td>Service UUID 过滤、RSSI、设备身份缺口</td></tr><tr><td>§5</td><td>连接与发现</td><td>状态机、合法迁移、错误模型、State Restoration</td></tr><tr><td>§6</td><td>数据链路</td><td>写入模式、通知、分片、半包/粘包、缓冲策略</td></tr><tr><td>§7</td><td>帧协议</td><td>帧结构、CRC、就绪帧仲裁、命令/参数/结果包</td></tr><tr><td>§8</td><td>CommandBus</td><td>六不变量、优先级、超时、重试、幂等、配对</td></tr><tr><td>§9</td><td>连接管理</td><td>重连退避、前后台、单连接、设备占用</td></tr><tr><td>§10</td><td>安全与配对</td><td>系统配对 vs 应用层绑定、SecureChannel 预留</td></tr><tr><td>§11</td><td>设备差异</td><td>通用层 + 插件、能力协商、固件兼容</td></tr><tr><td>§12</td><td>OTA</td><td>四道防线、Preflight、状态机、参考实现边界</td></tr><tr><td>§13</td><td>档案写回</td><td>六步事务、幂等键、读回、partial、回滚</td></tr><tr><td>§14</td><td>诊断</td><td>分层定位、FrameRingBuffer、症状表、Bug 模板</td></tr><tr><td>§15</td><td>测试</td><td>Mock、帧回放、TestClock、覆盖率、真机矩阵</td></tr><tr><td>§16</td><td>性能</td><td>连接间隔、扫描/通知功耗、预算与测量</td></tr><tr><td>§17</td><td>难点</td><td>16 个高频问题的症状/根因/做法/反模式</td></tr><tr><td>§18</td><td>术语与速查</td><td>术语表、状态/命令速查、决策树</td></tr><tr><td>附录 A–F</td><td>速查与维护</td><td>帧样例、参数、FAQ、风险映射、练习答案、变更规则</td></tr></tbody></table></div>
+<hr>
+<figure>
+  <svg viewBox="0 0 660 320" role="img" aria-label="HLQLink BLE 五层结构与设备边界">
+    <defs>
+      <marker id="arw" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+        <path d="M0 0 L10 5 L0 10 z" fill="var(--accent)"/>
+      </marker>
+    </defs>
+    <rect x="20" y="16" width="620" height="44" rx="6" fill="var(--paper)" stroke="var(--rule)"/>
+    <text x="36" y="44" font-size="14" fill="currentColor">App / Feature（SwiftUI 页面 · Feature Model）</text>
+    <path d="M330 60 V76" stroke="var(--accent)" stroke-width="1.6" marker-end="url(#arw)"/>
+
+    <rect x="20" y="76" width="620" height="44" rx="6" fill="var(--paper)" stroke="var(--rule)"/>
+    <text x="36" y="104" font-size="14" fill="currentColor">L4 会话与指令　DeviceSession · CommandBus（actor）</text>
+    <path d="M330 120 V136" stroke="var(--accent)" stroke-width="1.6" marker-end="url(#arw)"/>
+
+    <rect x="20" y="136" width="620" height="44" rx="6" fill="var(--paper)" stroke="var(--rule)"/>
+    <text x="36" y="164" font-size="14" fill="currentColor">L3 帧协议（纯函数）　FrameCodec · FrameAssembler · CRC16 · BallisticLink</text>
+    <path d="M330 180 V196" stroke="var(--accent)" stroke-width="1.6" marker-end="url(#arw)"/>
+
+    <rect x="20" y="196" width="620" height="44" rx="6" fill="var(--paper)" stroke="var(--rule)"/>
+    <text x="36" y="224" font-size="14" fill="currentColor">L2 网关　CentralGateway · Scanner · ReconnectPolicy · MTUNegotiator</text>
+    <path d="M330 240 V256" stroke="var(--accent)" stroke-width="1.6" marker-end="url(#arw)"/>
+
+    <rect x="20" y="256" width="620" height="44" rx="6" fill="var(--paper)" stroke="var(--rule)"/>
+    <text x="36" y="284" font-size="14" fill="currentColor">L1 传输　BLETransport（protocol）· CoreBluetoothAdapter（唯一 import CB）</text>
+  </svg>
+  <figcaption>依赖只能自上而下：Feature 只认识门面，协议插件只认识字节，<code>import CoreBluetooth</code> 只出现在 L1 —— 这也是测试替身能整体替换传输层的前提。</figcaption>
+</figure>
+</section>
+
+    <section class="chapter" id="ch-1" aria-labelledby="ch-1-h">
+<h2 id="ch-1-h">01 · 建立 BLE 心智模型</h2>
+<h3 id="1-1-一句话-ble-是-低功耗的短包事件总线">1.1 一句话：BLE 是“低功耗的短包事件总线”</h3>
+<p>BLE（Bluetooth Low Energy）不是“更快的蓝牙”，也不是“无线 USB”。它更像一条<strong>低功耗、短包、事件驱动</strong>的无线总线：</p>
+<ul class="l2"><li><strong>短包</strong>：一次能带的数据很少。传统 BLE 默认 ATT MTU 是 23 字节，应用层一次只能写 20 字节；协商后常见 185/244 字节，但不是固定值。</li><li><strong>事件驱动</strong>：设备不会给你一条“随时可读的流”。数据以“属性读/写”和“通知”的形式出现，手机要订阅、要等回调。</li><li><strong>低功耗</strong>：双方按约定的连接间隔醒来，交换一个包又睡下。间隔越大越省电，但延迟越高。</li><li><strong>面向属性</strong>：设备对外暴露一棵 GATT 树（服务 → 特征 → 描述符），手机按 UUID 找到某个“寄存器”，再读/写/订阅。</li></ul>
+<p>一个容易记住的类比：</p>
+<blockquote class="lede"><p><strong>GATT 像设备的一张小型数据库表</strong>：服务是表，特征是列，值是单元格，通知是“这一列变了我就推给你”。</p></blockquote>
+<p>&gt;</p>
+<blockquote class="lede"><p>但要注意：BLE 不是数据库，它没有 SQL、没有事务、没有“一次查询多行”。所谓“表”只是属性组织方式。</p></blockquote>
+<p>另一个类比：</p>
+<blockquote class="lede"><p><strong>BLE 像对讲机，不像电话</strong>：双方先约定频道（连接），然后按时间片轮流说一小段；掉线了要重新约。HLQLink 的帧协议，就是给对讲机加了一套“信封格式”。</p></blockquote>
+<h3 id="1-2-四个角色">1.2 四个角色</h3>
+<p>初学最容易混淆的是：Central/Peripheral 和 Client/Server 是两组不同的角色。</p>
+<div class="table-wrap"><table><thead><tr><th>角色</th><th>谁在扮演</th><th>做什么</th><th>HLQLink 对应</th></tr></thead><tbody><tr><td><strong>Central（中心）</strong></td><td>iPhone</td><td>扫描、发起连接、发起读写</td><td><code>CBCentralManager</code> / <code>CoreBluetoothAdapter</code></td></tr><tr><td><strong>Peripheral（外设）</strong></td><td>nRF52832</td><td>广播、接受连接、响应读写</td><td>弹道计算器设备</td></tr><tr><td><strong>GATT Client</strong></td><td>通常是 Central</td><td>读/写/订阅对方的特征</td><td><code>DeviceSession</code> / <code>BallisticLink</code></td></tr><tr><td><strong>GATT Server</strong></td><td>通常是 Peripheral</td><td>暴露服务/特征，返回数据</td><td>设备固件</td></tr><tr><td><strong>Advertiser</strong></td><td>Peripheral</td><td>发广播包，让别人发现自己</td><td>设备固件</td></tr><tr><td><strong>Scanner</strong></td><td>Central</td><td>听广播包，列出附近设备</td><td><code>Scanner</code></td></tr></tbody></table></div>
+<blockquote class="lede"><p>注意：Central/Peripheral 是连接角色，GATT Client/Server 是数据角色。绝大多数 BLE 设备是“手机 Central + 设备 Peripheral + 手机 GATT Client + 设备 GATT Server”，但协议允许角色反转。HLQLink 只处理前一种。</p></blockquote>
+<p>HLQLink 还有一个产品层限制：<strong>并发连接上限 = 1</strong>。BLE 本身可以连多台，但产品模型是“当前设备”单台；这样 UI、指令总线、重连都只需要维护一条链路。未来要做多设备，必须重新设计响应配对和状态归属，不能简单地把 <code>windowSize</code> 调大。</p>
+<h3 id="1-3-连接不是-插上网线">1.3 连接不是“插上网线”</h3>
+<p>这是 BLE 最重要的心智模型之一。</p>
+<p><strong>连接（connection）</strong> 的本质是：双方约定一个<strong>连接间隔（connection interval）</strong>，每隔一段时间在某个数据信道上开一个<strong>连接事件（connection event）</strong>。在一个事件里，双方可以各发一个包；如果有更多数据，可以连续占用多个事件。</p>
+<pre><code class="lang-text">时间轴（示意）：
+
+Central         Peripheral
+   |---- 连接事件 1 ----&gt;|
+   |&lt;--- 数据/ACK -------|
+   |      （睡眠）       |
+   |---- 连接事件 2 ----&gt;|
+   |&lt;--- 数据/ACK -------|
+   |      （睡眠）       |</code></pre>
+<p>几个直接后果：</p>
+<ul class="l2"><li><strong>“连接成功”只表示链路建立了</strong>，不表示服务已发现、特征已订阅、设备已准备好。HLQLink 因此把 <code>connecting</code>、<code>discoveringServices</code>、<code>ready</code> 分成不同状态。</li><li><strong>写入不是“立即到达”</strong>：要等下一个连接事件。连接间隔越大，单次操作延迟越高。</li><li><strong>吞吐量受连接间隔和每事件包数限制</strong>：不是“带宽越大越好”，而是“你能占多少个事件”。</li><li><strong>掉线检测靠监督超时（supervision timeout）</strong>：如果连续一段时间没有收到对方的包，链路判定丢失。所以“走出范围”后，手机可能过几秒才显示断连。</li></ul>
+<p>BLE 规范允许的连接间隔范围很宽（约 7.5ms 到 4s），但 <strong>iOS 实际使用什么间隔由系统决定，App 不能设置</strong>。设备可以在连接参数更新请求里提出偏好，最终仍由系统裁决。所以：</p>
+<blockquote class="lede"><p>不要写“把连接间隔设成 15ms 就能更快”这种代码；App 没有这个 API。能做的是减少往返、合并请求、把超时和重试设计好。</p></blockquote>
+<h3 id="1-4-广播-信道与跳频">1.4 广播、信道与跳频</h3>
+<p>BLE 工作在 2.4GHz ISM 频段，共有 40 个信道：</p>
+<ul class="l2"><li><strong>3 个广播信道</strong>（37/38/39）：设备在这里发广播包，手机在这里扫描。</li><li><strong>37 个数据信道</strong>：连接建立后，双方按跳频序列在这些信道之间跳。</li></ul>
+<p><strong>广播（advertising）</strong> 是设备在未被连接时的“自我介绍”。一个传统广播包只有 31 字节，通常包含：</p>
+<ul class="l2"><li>设备名（可能被截断）；</li><li>服务 UUID（让手机能按服务过滤）；</li><li>Tx Power（发射功率，用于粗略测距）；</li><li>厂商自定义数据（Manufacturer Data）；</li><li>其他标志位。</li></ul>
+<p>如果 31 字节不够，设备可以在手机主动扫描时再发一个 <strong>Scan Response</strong>（也是 31 字节）。BLE 5 的扩展广播可以更长，但不是所有设备/手机都启用。</p>
+<p><strong>跳频</strong> 是为了抗干扰：Wi-Fi、微波炉、无线鼠标都在 2.4GHz，固定信道很容易被压住。BLE 会根据信道质量自适应跳频，但无法完全避免干扰。实际表现就是：同样的距离，有时 RSSI 突然掉、有时写入超时。</p>
+<h3 id="1-5-ble-classic-wi-fi-nfc">1.5 BLE / Classic / Wi-Fi / NFC</h3>
+<div class="table-wrap"><table><thead><tr><th>维度</th><th>BLE</th><th>Classic Bluetooth</th><th>Wi-Fi</th><th>NFC</th></tr></thead><tbody><tr><td>主要用途</td><td>传感器、控制、可穿戴</td><td>音频、免提、串口（SPP）</td><td>大带宽网络</td><td>碰一碰、支付、门禁</td></tr><tr><td>典型吞吐</td><td>几 kbps 到几百 kbps</td><td>1–3 Mbps</td><td>几十 Mbps 到 Gbps</td><td>几百 bps</td></tr><tr><td>功耗</td><td>很低</td><td>中高</td><td>高</td><td>极低（被动）</td></tr><tr><td>距离</td><td>几米到几十米</td><td>十米级</td><td>几十米</td><td>几厘米</td></tr><tr><td>iOS 开放性</td><td>高（CoreBluetooth）</td><td>受 MFi/系统框架限制</td><td>高</td><td>受系统限制</td></tr><tr><td>HLQLink</td><td><strong>使用</strong></td><td>不使用</td><td>不使用</td><td>不使用</td></tr></tbody></table></div>
+<p>为什么 HLQLink 必须用 BLE：</p>
+<ul class="l2"><li>设备是 nRF52832，BLE 是它的主通道；</li><li>iOS 对 Classic 的 SPP（串口）没有公开 API，很多 Classic profile 需要 MFi 认证；</li><li>产品需要低功耗、间歇性小数据（距离、环境、解算结果），BLE 正好匹配。</li></ul>
+<blockquote class="lede"><p>不要把 BLE 当成“无线串口”来设计协议。BLE 的写入/通知是<strong>消息/属性</strong>语义，不是连续字节流。HLQLink 之所以还要在 BLE 之上加帧协议，是因为设备固件把多次写入/通知当成一个字节流来解析；这是“应用层协议”，不是 BLE 本身提供的。</p></blockquote>
+<h3 id="1-6-ios-的五个硬限制">1.6 iOS 的五个硬限制</h3>
+<p>这五条会反复出现在排障中：</p>
+<ol><li><strong>不能主动请求 MTU</strong>。iOS 在连接后协商，App 只能读 <code>maximumWriteValueLength(for:)</code>，不能“要求 185”。</li><li><strong>不能主动发起配对/取消配对</strong>。配对通常由访问受保护特征触发；App 没有“开始配对”“删除绑定”的 API。</li><li><strong>拿不到 MAC 地址</strong>。<code>CBPeripheral.identifier</code> 是系统给外设的 UUID，<strong>每台手机、每次重装都可能不同</strong>。</li><li><strong>后台扫描受限</strong>。后台扫描必须带 Service UUID 过滤，系统会大幅节流；不能像前台一样连续扫描。</li><li><strong>模拟器没有真实蓝牙</strong>。模拟器可以跑 UI，但不能替代真机做 BLE 联调；<code>CoreBluetooth</code> 在模拟器上通常返回 <code>.unsupported</code> 或无法发现设备。</li></ol>
+<h3 id="1-7-八个常见误解">1.7 八个常见误解</h3>
+<div class="table-wrap"><table><thead><tr><th>误解</th><th>实际</th><th>后果</th></tr></thead><tbody><tr><td>“连接成功就能收发”</td><td>还要发现服务、发现特征、订阅通知</td><td>写错特征、收不到响应</td></tr><tr><td>“RSSI 可以算距离”</td><td>RSSI 受发射功率、天线、遮挡、多径影响</td><td>显示的距离严重不准</td></tr><tr><td>“MTU 越大越好”</td><td>iOS 决定协商值；大包还要分片/流控</td><td>假设 185 导致写超长</td></tr><tr><td>“notify 不会丢”</td><td>链路层会重传，但 App 缓冲/消费慢会丢</td><td>高频传感器数据积压或缺失</td></tr><tr><td>“withoutResponse 更快，所以都用它”</td><td>没有 ATT 确认，控制命令可能静默失败</td><td>参数没写进去但 UI 显示成功</td></tr><tr><td>“iOS 可以主动配对”</td><td>配对由系统/访问触发，App 无直接 API</td><td>无法做“点一下配对”</td></tr><tr><td>“UUID 是设备唯一 ID”</td><td>每台手机独立，重装/换机变化</td><td>服务端绑定错设备</td></tr><tr><td>“后台可以一直扫描”</td><td>后台扫描被系统节流，需 Service UUID</td><td>后台发现不到设备</td></tr></tbody></table></div>
+<h3 id="1-8-hlqlink-的五个设计选择">1.8 HLQLink 的五个设计选择</h3>
+<p>后面每一章都会回到这五个选择：</p>
+<ol><li><strong>单连接模型</strong>：同一时间只维护一台“当前设备”。简化状态、响应配对和 UI。</li><li><strong>显式连接状态机</strong>：<code>BLEConnectionState</code> 是唯一真相，不用一堆 <code>isConnected</code> / <code>isConnecting</code> 布尔量。</li><li><strong>L1–L4 + 协议插件</strong>：传输、网关、帧协议、会话分层；nRF52832 的私有协议放在 <code>BallisticLinkKit</code>，不污染通用层。</li><li><strong>自定义帧协议 + CRC</strong>：BLE 只保证“字节到了”，不保证“这是一条完整消息”；帧层负责同步、长度、校验、粘包/半包。</li><li><strong>CommandBus 串行化</strong>：窗口固定为 1，按优先级排队，超时/重试/幂等统一处理；固件支持并发前不调大。</li></ol>
+<hr>
+</section>
+
+    <section class="chapter" id="ch-2" aria-labelledby="ch-2-h">
+<h2 id="ch-2-h">02 · 一次完整交互的生命周期</h2>
+<h3 id="2-1-七个阶段">2.1 七个阶段</h3>
+<p>从用户点“连接设备”到拿到解算结果，通常经历七个阶段：</p>
+<div class="table-wrap"><table><thead><tr><th>#</th><th>阶段</th><th>用户看到</th><th>系统在做什么</th><th>HLQLink 落点</th></tr></thead><tbody><tr><td>1</td><td>电源/权限</td><td>蓝牙关闭/未授权提示</td><td><code>CBCentralManager</code> 状态回调</td><td><code>BLEAvailability</code></td></tr><tr><td>2</td><td>扫描</td><td>雷达/设备列表</td><td>听广播包，按 Service UUID 过滤</td><td><code>Scanner</code></td></tr><tr><td>3</td><td>连接</td><td>“连接中…”</td><td>发连接请求，建立链路</td><td><code>CentralGateway.connect</code></td></tr><tr><td>4</td><td>发现服务</td><td>“发现服务…”</td><td>读 GATT 树</td><td><code>CoreBluetoothAdapter.discover</code></td></tr><tr><td>5</td><td>发现特征 + 订阅</td><td>“准备中…”</td><td>找 command/result 特征，写 CCCD</td><td>同上，<code>setNotifyValue(true)</code></td></tr><tr><td>6</td><td>就绪</td><td>“已连接”</td><td>链路可读写</td><td><code>.ready(capabilities:)</code></td></tr><tr><td>7</td><td>命令往返</td><td>解算结果/错误</td><td>写入帧、等通知、解码</td><td><code>BallisticLink</code> → <code>DeviceSession</code> → <code>CommandBus</code></td></tr></tbody></table></div>
+<blockquote class="lede"><p>很多“连上了但用不了”的问题，卡在第 4/5 步：服务没找到、特征 UUID 不对、通知没订阅成功。UI 如果只显示“已连接”，就会误导用户。</p></blockquote>
+<h3 id="2-2-时序图">2.2 时序图</h3>
+<p class="mermaid-hint">以下为原文 Mermaid 源码（保留原样，便于复制到支持 Mermaid 的环境渲染）</p><pre><code class="lang-mermaid">sequenceDiagram
+    autonumber
+    participant App as App / Feature
+    participant CB as CoreBluetooth
+    participant Dev as nRF52832
+    participant GW as CentralGateway
+    participant DS as DeviceSession
+    participant Bus as CommandBus
+    participant Codec as FrameCodec
+
+    App-&gt;&gt;CB: 创建 CBCentralManager（带 RestoreIdentifier）
+    CB--&gt;&gt;App: state = poweredOn
+    App-&gt;&gt;CB: scanForPeripherals(serviceUUIDs)
+    Dev--&gt;&gt;CB: advertising（含 Service UUID）
+    CB--&gt;&gt;App: didDiscover(peripheral, RSSI)
+    App-&gt;&gt;CB: connect(peripheral)
+    CB--&gt;&gt;App: didConnect
+    App-&gt;&gt;CB: discoverServices([service])
+    CB--&gt;&gt;App: didDiscoverServices
+    App-&gt;&gt;CB: discoverCharacteristics
+    CB--&gt;&gt;App: didDiscoverCharacteristics
+    App-&gt;&gt;CB: setNotifyValue(true, result)
+    CB--&gt;&gt;App: didUpdateNotificationState
+    Note over App,Dev: 此时才进入 ready
+
+    App-&gt;&gt;DS: execute(SET_PARAMS)
+    DS-&gt;&gt;Bus: submit
+    Bus-&gt;&gt;Codec: encode
+    Codec--&gt;&gt;Bus: A5 01 4C ...
+    Bus-&gt;&gt;DS: write fragments
+    DS-&gt;&gt;CB: writeValue(withResponse)
+    CB-&gt;&gt;Dev: ATT Write
+    Dev--&gt;&gt;CB: ATT Write Response
+    Dev--&gt;&gt;CB: notification（命令响应）
+    CB--&gt;&gt;DS: didUpdateValue
+    DS-&gt;&gt;Codec: decode
+    Codec--&gt;&gt;DS: frame
+    DS-&gt;&gt;Bus: deliver
+    Bus--&gt;&gt;DS: frame
+    DS--&gt;&gt;App: LinkFrame</code></pre>
+<p>这张图里有两个容易被忽略的点：</p>
+<ul class="l2"><li><strong><code>setNotifyValue(true)</code> 是 ready 的前置条件</strong>。不是“连上就能收通知”；订阅本身是一个 GATT 写操作，要等 <code>didUpdateNotificationStateFor</code>。</li><li><strong>响应是通过 notify 特征回来的</strong>，不是 <code>writeValue</code> 的返回值。<code>writeValue</code> 的完成只代表“写请求被 ATT 确认”，不代表“设备业务处理完成”。</li></ul>
+<h3 id="2-3-每个阶段系统-app-项目分别做什么">2.3 每个阶段系统/App/项目分别做什么</h3>
+<div class="table-wrap"><table><thead><tr><th>阶段</th><th>系统（CoreBluetooth）</th><th>App 应该做</th><th>App 不应该做</th></tr></thead><tbody><tr><td>电源/权限</td><td>回调 <code>centralManagerDidUpdateState</code></td><td>根据状态显示可操作提示；等待可用</td><td>在 <code>.unknown</code> 时直接报错；在未授权时反复扫描</td></tr><tr><td>扫描</td><td>按 Service UUID 过滤，回调 <code>didDiscover</code></td><td>去重、平滑 RSSI、节流、过期标记</td><td>全量扫描；把空列表当成“没有设备”</td></tr><tr><td>连接</td><td>建立链路，回调 <code>didConnect</code> / <code>didFailToConnect</code></td><td>设超时、区分失败原因</td><td>连接成功就宣布“可用”</td></tr><tr><td>发现服务</td><td>回调 <code>didDiscoverServices</code></td><td>校验目标服务存在</td><td>假设服务一定存在</td></tr><tr><td>发现特征</td><td>回调 <code>didDiscoverCharacteristicsFor</code></td><td>校验 command/notify 特征存在且属性匹配</td><td>只按 UUID 找，不检查属性</td></tr><tr><td>订阅</td><td>写 CCCD，回调 <code>didUpdateNotificationStateFor</code></td><td>等 <code>isNotifying == true</code> 再 ready</td><td>发完 <code>setNotifyValue</code> 就继续</td></tr><tr><td>命令</td><td>写入/通知回调</td><td>编码、排队、超时、重试、解码</td><td>在 View 里直接拼字节</td></tr></tbody></table></div>
+<h3 id="2-4-两条启动路径-冷启动-vs-系统恢复">2.4 两条启动路径：冷启动 vs 系统恢复</h3>
+<p>HLQLink 有两条“从零到连接”的路径，必须区分：</p>
+<p><strong>路径 A：冷启动（用户主动连接）</strong></p>
+<ol><li>App 启动，<code>AppContainer</code> 在初始化时创建 <code>CoreBluetoothAdapter</code>、<code>CentralGateway</code>、<code>DeviceSession</code>；<code>bootstrap()</code> 负责启动它们。</li><li><code>CentralGateway.start()</code> <strong>先订阅</strong> <code>transport.events()</code>，再 <code>transport.start()</code>。</li><li>用户进入配对页，<code>Scanner.start(filter)</code> 扫描。</li><li>用户点某台设备，<code>CentralGateway.connect(handle, spec:)</code>。</li><li>发现服务/特征/订阅，进入 <code>.ready</code>。</li><li><code>recordIntent</code> 把连接意图写入 <code>ConnectionIntentStore</code>（SwiftData）。</li></ol>
+<p><strong>路径 B：系统恢复（State Restoration）</strong></p>
+<ol><li>系统在后台因 BLE 事件唤醒 App。</li><li><code>CBCentralManager</code> 带 <code>RestoreIdentifierKey</code> 创建，回调 <code>willRestoreState</code>。</li><li><code>CoreBluetoothAdapter</code> 发出 <code>.restored(handle)</code>。</li><li><code>CentralGateway.attachRestored(handle)</code>：<strong>不重新 connect</strong>，直接重新发现服务、重新订阅。</li><li>如果系统没有交还连接，但本地有连接意图：<code>resumePendingRestoreIfNeeded()</code> 用 <code>retrievePeripherals</code> + 正常 <code>connect</code> 冷启动恢复。</li></ol>
+<blockquote class="lede"><p><strong>关键区别</strong>：<code>willRestoreState</code> 交还的是“系统已经建立的连接”，不是“一个新的连接请求”。所以不能再次 <code>connect</code>，否则可能重复连接或状态错乱。恢复后必须重新发现服务、重新 <code>setNotifyValue(true)</code>，因为 GATT 订阅不会自动恢复。</p></blockquote>
+<h3 id="2-5-时间预算">2.5 时间预算</h3>
+<p>架构 §16 给的是目标值，不是保证值：</p>
+<div class="table-wrap"><table><thead><tr><th>指标</th><th>目标</th><th>说明</th></tr></thead><tbody><tr><td>扫描首结果</td><td>≤1.5s</td><td>设备在广播、信号够强、Service UUID 匹配</td></tr><tr><td>连接 → 可收发</td><td>≤3.0s</td><td>含连接、发现、订阅；真机/固件差异会影响</td></tr><tr><td>指令 RTT</td><td>≤300ms</td><td>不含设备计算时间；<code>solve</code> 还要加 200–300ms</td></tr><tr><td>断连自动重连成功率</td><td>≥95%（10s 内）</td><td>前台 8 次、后台 2 次；不是无限重试</td></tr><tr><td>单次解算</td><td>≤5ms</td><td>App 侧纯函数；设备解算另算</td></tr><tr><td>距离步进到读数更新</td><td>≤16ms</td><td>UI 主线程预算</td></tr></tbody></table></div>
+<p>排障时不要拿“目标值”当“超时值”。例如连接目标 3s，但 <code>connectTimeout</code> 是 8s；两者不是一回事。</p>
+<h3 id="2-6-最容易踩的坑-先-start-再订阅">2.6 最容易踩的坑：先 <code>start</code> 再订阅</h3>
+<p><code>CBCentralManager</code> 在创建时可能<strong>立即</strong>回调 <code>willRestoreState</code>。如果先 <code>transport.start()</code> 再 <code>transport.events()</code>，恢复事件会在订阅之前发出，直接丢失。正确顺序永远是：</p>
+<pre><code class="lang-swift">// 伪代码：先订阅，再启动
+let stream = await transport.events()
+eventTask = Task { for await event in stream { await handle(event) } }
+await transport.start()</code></pre>
+<p>HLQLink 在两处遵守这个顺序：</p>
+<ul class="l2"><li><code>CentralGateway.start()</code>：先 <code>events()</code>，再 <code>transport.start()</code>；</li><li><code>Scanner.start()</code>：先 <code>events()</code>，再 <code>transport.scan()</code>。</li></ul>
+<blockquote class="lede"><p>这不是“保险起见”，而是 State Restoration 能否工作的硬条件。架构 §5.7 把它写成“启动顺序硬约束”。</p></blockquote>
+<details class="quiz"><summary>2.7 本章自检</summary>
+<ol><li>为什么“连接成功”不等于“可以发命令”？</li><li><code>writeValue</code> 的完成回调代表设备业务处理完成吗？</li><li>系统恢复路径为什么不能再次 <code>connect</code>？</li><li>如果先 <code>start</code> 再订阅，最坏会发生什么？</li><li>扫描首结果 1.5s 与连接超时 8s，分别约束什么？</li></ol>
+<hr>
+</details>
+</section>
+
+    <section class="chapter" id="ch-3" aria-labelledby="ch-3-h">
+<h2 id="ch-3-h">03 · GATT：BLE 的“小型数据库”</h2>
+<h3 id="3-1-树状结构">3.1 树状结构</h3>
+<p>GATT（Generic Attribute Profile）把设备的数据组织成一棵树：</p>
+<pre><code class="lang-text">Peripheral（设备）
+└── Service（服务，UUID）
+    ├── Characteristic（特征，UUID + 属性）
+    │   ├── Value（值，字节）
+    │   └── Descriptor（描述符，例如 CCCD）
+    └── Characteristic（另一个特征）</code></pre>
+<ul class="l2"><li><strong>Service</strong>：一组相关功能的集合。例如“弹道计算服务”。</li><li><strong>Characteristic</strong>：服务里的一个数据点/寄存器。例如“命令写入”“结果通知”。</li><li><strong>Descriptor</strong>：特征的元数据。最常用的是 <strong>CCCD</strong>（Client Characteristic Configuration Descriptor），用来开关通知。</li><li><strong>Value</strong>：真正读写的字节。BLE 不解释这些字节的含义，解释权在应用层协议。</li></ul>
+<p>HLQLink 的设备只有一个主服务，下面有三个特征：</p>
+<div class="table-wrap"><table><thead><tr><th>特征</th><th>作用</th><th>方向</th></tr></thead><tbody><tr><td><code>params</code></td><td>参数同步通道（Read/Write/WriteWithoutResponse/Notify）</td><td>双向，当前主流程未用</td></tr><tr><td><code>result</code></td><td>命令响应、结果、设备主动推送</td><td>设备 → App</td></tr><tr><td><code>command</code></td><td>命令下发</td><td>App → 设备</td></tr></tbody></table></div>
+<h3 id="3-2-uuid">3.2 UUID</h3>
+<p>UUID 是 GATT 里用来标识服务/特征的“类型 ID”。有两种：</p>
+<ul class="l2"><li><strong>16-bit UUID</strong>：Bluetooth SIG 分配的标准服务，例如电池服务 <code>0x180F</code>。在代码里写成 <code>"180F"</code>。</li><li><strong>128-bit UUID</strong>：厂商自定义，例如 HLQLink 设备的服务：</li></ul>
+<pre><code class="lang-text">000000A0-1F9A-8B25-98A9-E50E24DCCA9E   ← service
+00000001-1F9A-8B25-98A9-E50E24DCCA9E   ← params
+00000002-1F9A-8B25-98A9-E50E24DCCA9E   ← result
+00000003-1F9A-8B25-98A9-E50E24DCCA9E   ← command</code></pre>
+<p>注意：</p>
+<ul class="l2"><li>这些不是标准 SIG 基础 UUID（<code>0000xxxx-0000-1000-8000-00805F9B34FB</code>），而是厂商自定义基础 UUID。<strong>必须完整复制</strong>，不能只写 <code>0001</code>。</li><li><code>CBUUID</code> 的字符串比较通常大小写不敏感，但项目里统一用大写，避免日志/索引不一致。</li><li>设备名、UUID 都不翻译（架构 §8.1）。UI 展示原始值，不要本地化。</li></ul>
+<h3 id="3-3-属性">3.3 属性</h3>
+<p>每个特征声明自己支持哪些操作：</p>
+<div class="table-wrap"><table><thead><tr><th>属性</th><th>含义</th><th>有 ATT 确认？</th><th>典型用途</th></tr></thead><tbody><tr><td><code>read</code></td><td>Central 读值</td><td>是</td><td>读电量、版本、当前配置</td></tr><tr><td><code>write</code></td><td>Central 写值（With Response）</td><td>是</td><td>控制命令、参数写入</td></tr><tr><td><code>writeWithoutResponse</code></td><td>Central 写值（无响应）</td><td>否</td><td>高频、非关键数据</td></tr><tr><td><code>notify</code></td><td>Server 主动推送（无确认）</td><td>链路层有，应用层无</td><td>结果、传感器流</td></tr><tr><td><code>indicate</code></td><td>Server 主动推送（有确认）</td><td>是</td><td>关键状态、低频率</td></tr><tr><td><code>authenticatedSignedWrites</code></td><td>签名写入</td><td>是</td><td>高安全场景</td></tr><tr><td><code>broadcast</code></td><td>广播</td><td>—</td><td>很少用</td></tr></tbody></table></div>
+<p><strong>属性是外设声明的，不是 App 决定的。</strong> 如果特征只支持 <code>notify</code>，你写它就会失败；如果只支持 <code>write</code>，你订阅它也会失败。发现特征后必须检查 <code>properties</code>。</p>
+<p>HLQLink 的设备声明：</p>
+<ul class="l2"><li><code>command</code>：Read / Write / WriteWithoutResponse；</li><li><code>params</code>：Read / Write / WriteWithoutResponse / Notify；</li><li><code>result</code>：Read / Notify。</li></ul>
+<p>主流程只使用：</p>
+<ul class="l2"><li>写 <code>command</code>（<code>withResponse</code>）；</li><li>订阅 <code>result</code>（notify）。</li></ul>
+<h3 id="3-4-handle-vs-uuid">3.4 handle vs UUID</h3>
+<ul class="l2"><li><strong>UUID</strong> 是“这个特征是什么类型”，例如“命令特征”。</li><li><strong>handle</strong> 是 ATT 协议给这个特征分配的 16-bit 本地句柄，例如 <code>0x0012</code>。它在一次连接内有效，重连后可能变化。</li></ul>
+<p>App 通常按 UUID 找特征，不直接使用 handle。<strong>不要把 handle 持久化</strong>，也不要在日志里把它当稳定 ID。HLQLink 的 <code>characteristicIndex</code> 以规范化 UUID 字符串为键，不用 handle。</p>
+<h3 id="3-5-读-写-通知的语义">3.5 读/写/通知的语义</h3>
+<div class="table-wrap"><table><thead><tr><th>操作</th><th>方向</th><th>完成含义</th><th>适合</th><th>HLQLink</th></tr></thead><tbody><tr><td>Read</td><td>App → 设备</td><td>拿到当前值</td><td>一次性状态、版本</td><td>版本查询用命令帧，不直接 read</td></tr><tr><td>Write With Response</td><td>App → 设备</td><td>ATT 确认“写到了”</td><td>控制命令、参数、OTA</td><td>默认</td></tr><tr><td>Write Without Response</td><td>App → 设备</td><td>只表示“交给系统了”</td><td>高频非关键</td><td>预留，需流控</td></tr><tr><td>Notify</td><td>设备 → App</td><td>设备主动推，应用层无 ACK</td><td>结果、传感器</td><td><code>result</code> 订阅</td></tr><tr><td>Indicate</td><td>设备 → App</td><td>有 ATT 确认</td><td>关键状态</td><td>未使用</td></tr></tbody></table></div>
+<p>最常见的误解：</p>
+<blockquote class="lede"><p>“我 <code>writeValue</code> 成功了，所以设备已经执行了。”</p></blockquote>
+<p>不对。<code>writeValue</code> 的完成只代表 ATT 层确认收到写入。设备是否解析、是否执行、是否成功，要靠<strong>响应帧</strong>（notify）或读回值来判断。HLQLink 的 <code>CommandBus</code> 等的是响应帧，不是写完成回调。</p>
+<h3 id="3-6-cccd-与订阅">3.6 CCCD 与订阅</h3>
+<p>通知不是“连接后自动开启”的。Central 必须写特征的 <strong>CCCD</strong>（UUID <code>0x2902</code>）来订阅：</p>
+<pre><code class="lang-text">App → 设备：写 CCCD = 0x0001（启用 notify）
+设备 → App：didUpdateNotificationStateFor(isNotifying = true)</code></pre>
+<p>关键事实：</p>
+<ul class="l2"><li><strong>订阅是每条连接独立的</strong>。断线重连后，CCCD 不会自动恢复；必须重新 <code>setNotifyValue(true)</code>。</li><li><strong>State Restoration 也不会恢复订阅</strong>。系统只交还连接，不交还 GATT 状态；必须重新发现、重新订阅。</li><li><strong><code>isNotifying</code> 要等回调</strong>。发完 <code>setNotifyValue</code> 立刻发命令，可能命令响应先到、订阅还没生效，导致丢第一帧。</li><li><strong>CCCD 是描述符，不是特征</strong>。不要把它和 <code>result</code> 特征混为一谈。</li></ul>
+<p>HLQLink 把“订阅成功”作为 <code>ready</code> 的前置条件：<code>CoreBluetoothAdapter</code> 在 <code>didUpdateNotificationStateFor</code> 里才 resume <code>discover</code> 的 continuation，<code>CentralGateway</code> 随后进入 <code>.ready</code>。</p>
+<h3 id="3-7-mtu-att">3.7 MTU/ATT</h3>
+<p>ATT（Attribute Protocol）是 GATT 的底层传输协议。<strong>ATT MTU</strong> 是一次 ATT 包能承载的最大字节数，默认 23：</p>
+<pre><code class="lang-text">ATT MTU = 23
+ATT 头 = 3 字节（opcode + handle）
+应用数据 = 20 字节</code></pre>
+<p>所以“默认一次只能写 20 字节”来自这里。</p>
+<p>iOS 会在连接后协商更大的 MTU（常见 185、244、517），但：</p>
+<ul class="l2"><li><strong>App 不能主动请求 MTU</strong>；</li><li><strong>实际值因手机、iOS 版本、设备、连接而异</strong>；</li><li><strong><code>maximumWriteValueLength(for:)</code> 返回的是“这种写入模式下一次最多能写多少应用字节”</strong>，不是 MTU 本身；</li><li><strong>不要假设 185/244</strong>，连接后读值，再分片。</li></ul>
+<p>HLQLink 的分片公式（架构 §5.5）：</p>
+<pre><code class="lang-text">fragmentSize = max(20, min(systemMaximum, firmwareLimit))</code></pre>
+<p><code>firmwareLimit</code> 是设备固件声明的单次写入上限；当前插件没有显式传，先用系统值。<code>MTUNegotiator</code> 保证不低于 20。</p>
+<h3 id="3-8-gatt-与自定义帧协议的分工">3.8 GATT 与自定义帧协议的分工</h3>
+<p>这是理解 HLQLink 的关键：</p>
+<div class="table-wrap"><table><thead><tr><th>层</th><th>负责</th><th>不负责</th></tr></thead><tbody><tr><td>BLE / GATT</td><td>把字节从 A 送到 B；提供读/写/通知；分片由 ATT MTU 决定</td><td>消息边界、命令语义、CRC、重试</td></tr><tr><td>HLQLink 帧协议</td><td>同步头、长度、CRC、命令码、粘包/半包</td><td>连接、扫描、重连</td></tr><tr><td>CommandBus</td><td>排队、超时、重试、幂等、响应配对</td><td>字节布局</td></tr><tr><td>BallisticLinkKit</td><td>强类型命令 ↔ 字节；设备业务语义</td><td>CoreBluetooth、连接状态</td></tr></tbody></table></div>
+<p>可以用“寄信”类比：</p>
+<ul class="l2"><li>GATT 是邮政系统：把信封从 A 送到 B，可能拆成几个包裹；</li><li>帧协议是信封格式：收件人、页数、校验码；</li><li>CommandBus 是前台：排队、催件、重发、对账；</li><li><code>BallisticLink</code> 是业务部门：把“设置参数并计算”翻译成一串信件。</li></ul>
+<h3 id="3-9-hlqlink-的-gatt-映射">3.9 HLQLink 的 GATT 映射</h3>
+<div class="table-wrap"><table><thead><tr><th>UUID</th><th>名称</th><th>属性</th><th>主流程用途</th><th>备注</th></tr></thead><tbody><tr><td><code>000000A0-...</code></td><td>service</td><td>—</td><td>扫描过滤</td><td>必须出现在广播/扫描响应里</td></tr><tr><td><code>00000001-...</code></td><td>params</td><td>Read / Write / WriteWithoutResponse / Notify</td><td>当前未用于主流程</td><td>参数同步的备用通道</td></tr><tr><td><code>00000002-...</code></td><td>result</td><td>Read / Notify</td><td>订阅响应/结果/传感器请求</td><td>所有设备→App 的帧都走这里</td></tr><tr><td><code>00000003-...</code></td><td>command</td><td>Read / Write / WriteWithoutResponse</td><td>写命令帧</td><td>控制指令一律 <code>withResponse</code></td></tr></tbody></table></div>
+<p>代码落点：</p>
+<ul class="l2"><li><code>HLQLink/Packages/BLEKit/Sources/BallisticLinkKit/BallisticLinkSpec.swift</code></li><li><code>HLQLink/Packages/BLEKit/Sources/BLEKit/Public/GATTLinkSpec.swift</code></li><li><code>HLQLink/Packages/BLEKit/Sources/BLEKit/L1Transport/CoreBluetoothAdapter.swift</code></li></ul>
+<blockquote class="lede"><p><strong>不要因为 <code>params</code> 特征存在就往里写。</strong> 当前 <code>SET_PARAMS</code> 命令走 <code>command</code> 特征；<code>params</code> 是设备声明的第二通道，主流程未使用。乱写可能绕过命令帧的 CRC/状态机。</p></blockquote>
+<h3 id="3-10-常见坑">3.10 常见坑</h3>
+<div class="table-wrap"><table><thead><tr><th>现象</th><th>可能原因</th><th>检查</th></tr></thead><tbody><tr><td>找不到服务</td><td>广播里没有 Service UUID；UUID 写错；设备未广播</td><td>用 nRF Connect 看广播内容；核对完整 UUID</td></tr><tr><td>找到服务但找不到特征</td><td>特征 UUID 写错；固件版本不同；特征在另一个服务实例</td><td>打印 <code>service.characteristics</code>；核对固件版本</td></tr><tr><td>写入失败</td><td>特征不支持 write；写太长；未订阅；连接已断</td><td>检查 <code>properties</code>、<code>maximumWriteValueLength</code>、状态</td></tr><tr><td>收不到通知</td><td>CCCD 没写；<code>isNotifying=false</code>；订阅在重连后丢失</td><td>检查 <code>didUpdateNotificationStateFor</code>；重订阅</td></tr><tr><td>收到乱码/CRC 错</td><td>分片未重组；字节序错；把一次通知当一帧</td><td>看原始 hex；检查 <code>FrameCodec</code> 缓冲</td></tr><tr><td>重连后一切失效</td><td>特征对象/订阅未恢复</td><td>重新 discover + setNotify</td></tr></tbody></table></div>
+<hr>
+</section>
+
+    <section class="chapter" id="ch-4" aria-labelledby="ch-4-h">
+<h2 id="ch-4-h">04 · 广播与扫描</h2>
+<h3 id="4-1-广播包">4.1 广播包</h3>
+<p>设备未被连接时，会周期性发广播包。传统广播包 31 字节，常见字段：</p>
+<div class="table-wrap"><table><thead><tr><th>字段</th><th>作用</th><th>HLQLink 是否依赖</th></tr></thead><tbody><tr><td>Flags</td><td>可发现/可连接等</td><td>系统处理</td></tr><tr><td>Local Name</td><td>设备名</td><td>UI 展示，不作身份</td></tr><tr><td>Service UUIDs</td><td>让手机按服务过滤</td><td><strong>是</strong>，扫描必须带</td></tr><tr><td>Tx Power</td><td>发射功率，用于粗略测距</td><td>未使用</td></tr><tr><td>Manufacturer Data</td><td>厂商自定义</td><td>未使用</td></tr><tr><td>Service Data</td><td>服务关联数据</td><td>未使用</td></tr></tbody></table></div>
+<p>如果 31 字节不够，设备可以在 Scan Response 里补充。手机做<strong>主动扫描</strong>时会发 <code>SCAN_REQ</code>，设备回 <code>SCAN_RSP</code>。iOS 的 <code>scanForPeripherals</code> 通常会做主动扫描，但具体行为由系统决定。</p>
+<blockquote class="lede"><p><strong>关键排障点</strong>：如果固件没有把 Service UUID 放进广播或 Scan Response，HLQLink 带 <code>serviceUUIDs</code> 过滤的扫描<strong>永远看不到它</strong>。这时用 nRF Connect 能看到设备（它扫全部），但 App 看不到。不要先怀疑代码。</p></blockquote>
+<h3 id="4-2-主动-被动扫描">4.2 主动/被动扫描</h3>
+<div class="table-wrap"><table><thead><tr><th>模式</th><th>行为</th><th>功耗</th><th>用途</th></tr></thead><tbody><tr><td>被动扫描</td><td>只听广播，不发 <code>SCAN_REQ</code></td><td>低</td><td>只要广播数据</td></tr><tr><td>主动扫描</td><td>收到可扫描广播后发 <code>SCAN_REQ</code>，拿 Scan Response</td><td>稍高</td><td>需要更多数据/设备名</td></tr></tbody></table></div>
+<p>iOS 不暴露“主动/被动”开关，由系统决定。App 能控制的是：</p>
+<ul class="l2"><li>是否带 Service UUID 过滤；</li><li>是否允许重复上报（<code>allowDuplicates</code>）；</li><li>扫描持续时间；</li><li>何时停止。</li></ul>
+<h3 id="4-3-allowduplicates-与-rssi">4.3 allowDuplicates 与 RSSI</h3>
+<p><code>CBCentralManagerScanOptionAllowDuplicatesKey</code>：</p>
+<ul class="l2"><li><code>true</code>：每收到一个广播包就回调一次 <code>didDiscover</code>，RSSI 会持续更新，但耗电；</li><li><code>false</code>：同一外设只回调一次，省电，但 RSSI 基本只有首包。</li></ul>
+<p>HLQLink 冻结参数是 <code>false</code>（架构 §5.4）。这带来一个必须知道的实现细节：</p>
+<blockquote class="lede"><p>当前 <code>Scanner</code> 的 EWMA 平滑（α=0.3）只有在收到多次 <code>didDiscover</code> 时才有新样本。<code>allowDuplicates=false</code> 时，系统通常只回调一次，所以列表里的 RSSI 主要是首次样本，平滑不会持续更新。若产品要求“信号条实时变化”，需要重新评估该参数（走架构决策记录），<strong>不要在业务层私自打开重复上报</strong>。</p></blockquote>
+<p><code>Scanner</code> 仍然保留平滑、过期、节流逻辑，是为了：</p>
+<ul class="l2"><li>未来允许重复上报时可直接复用；</li><li>多台设备/多次扫描会话时保持行为一致；</li><li>诊断时区分 <code>rssi</code>（平滑）与 <code>rawRSSI</code>（原始）。</li></ul>
+<h3 id="4-4-rssi-不是距离">4.4 RSSI 不是距离</h3>
+<p>RSSI（Received Signal Strength Indicator）单位是 dBm，通常是负值：</p>
+<div class="table-wrap"><table><thead><tr><th>RSSI</th><th>粗略含义</th></tr></thead><tbody><tr><td>-30 ~ -50</td><td>很近，信号强</td></tr><tr><td>-50 ~ -70</td><td>近/中等</td></tr><tr><td>-70 ~ -85</td><td>较远/有遮挡</td></tr><tr><td>-85 ~ -95</td><td>边缘，容易断</td></tr><tr><td>&lt; -95</td><td>很不稳定</td></tr></tbody></table></div>
+<p>为什么不能算距离：</p>
+<ul class="l2"><li>发射功率（Tx Power）未知或不准；</li><li>天线方向、手机壳、人体遮挡、金属、墙面都会改变衰减；</li><li>多径效应导致 RSSI 抖动；</li><li>不同设备的广播频率/功率不同。</li></ul>
+<p>所以 HLQLink 只用 RSSI 做：</p>
+<ul class="l2"><li>列表排序（强的在前）；</li><li>过滤（<code>minRSSI = -90</code>）；</li><li>定性信号展示（强/中/弱），<strong>不显示米</strong>。</li></ul>
+<h3 id="4-5-ios-扫描限制">4.5 iOS 扫描限制</h3>
+<div class="table-wrap"><table><thead><tr><th>限制</th><th>说明</th><th>应对</th></tr></thead><tbody><tr><td>后台扫描必须带 Service UUID</td><td>否则系统不回调</td><td><code>ScanFilter.serviceIDs</code> 必须非空</td></tr><tr><td>后台扫描被节流</td><td>扫描窗口/频率降低</td><td>不要依赖后台持续扫描；用连接/恢复</td></tr><tr><td>前台扫描也会耗电</td><td>扫描占空比高</td><td>页面不可见立即 <code>stopScan()</code></td></tr><tr><td>不能拿 MAC</td><td>只有 <code>CBPeripheral.identifier</code></td><td>不当业务主键</td></tr><tr><td>设备名可能为空/截断</td><td>广播空间有限</td><td>UI 显示“未知设备”；用 UUID 兜底</td></tr><tr><td>同名设备很多</td><td>广播名不唯一</td><td>让用户看 RSSI/位置，不要自动选</td></tr></tbody></table></div>
+<h3 id="4-6-hlqlink-冻结参数">4.6 HLQLink 冻结参数</h3>
+<p>架构 §5.4 的参数不是拍脑袋，每一条都有代价：</p>
+<div class="table-wrap"><table><thead><tr><th>参数</th><th>值</th><th>为什么</th><th>代价/注意</th></tr></thead><tbody><tr><td>Service UUID 过滤</td><td>必须开启</td><td>省电、避免无关设备、隐私</td><td>固件必须在广播里带 Service UUID</td></tr><tr><td><code>allowDuplicates</code></td><td><code>false</code></td><td>省电、避免列表抖动</td><td>RSSI 不持续更新（见 §4.3）</td></tr><tr><td>RSSI 平滑</td><td>EWMA α=0.3，窗口 1.5s</td><td>抑制抖动</td><td>需要重复样本才有效</td></tr><tr><td>发布节流</td><td>300ms 快照</td><td>避免 UI 每包刷新</td><td>列表更新有 300ms 延迟</td></tr><tr><td>过期判定</td><td>6s 未现 → “可能离开”</td><td>区分“暂时没广播”与“消失”</td><td>不是立即移除，UI 要能表达</td></tr><tr><td><code>minRSSI</code> / <code>maxVisible</code></td><td>−90 / 30</td><td>过滤太远/太多</td><td>近处设备多时可能截断</td></tr><tr><td>前台连续扫描上限</td><td>60s</td><td>省电、避免用户忘记</td><td>适配器到点自动 <code>stopScan()</code>；<strong>当前没有“扫描已停止”事件</strong>，上层提示/状态复位仍需接线</td></tr><tr><td>扫描失败</td><td>必须抛错</td><td>不能静默空列表</td><td>UI 要区分“失败”与“没设备”</td></tr><tr><td>页面不可见</td><td>立即 <code>stopScan()</code></td><td>省电、隐私</td><td>返回页面要重新开始</td></tr></tbody></table></div>
+<p>代码落点：</p>
+<ul class="l2"><li><code>HLQLink/Packages/BLEKit/Sources/BLEKit/Public/BLEDiscovery.swift</code>（<code>ScanFilter</code>）</li><li><code>HLQLink/Packages/BLEKit/Sources/BLEKit/L2Gateway/Scanner.swift</code></li><li><code>HLQLink/Packages/BLEKit/Sources/BLEKit/L2Gateway/RSSISmoother.swift</code></li><li><code>HLQLink/Packages/BLEKit/Sources/BLEKit/L1Transport/CoreBluetoothAdapter.swift</code></li></ul>
+<blockquote class="lede"><p><strong>代码核对（2026-12-02）</strong>：<code>RSSISmoother</code> 目前只实现 α=0.3，没有按 1.5s 时间窗口衰减/截断样本；“窗口 1.5s”是架构参数，当前实现未体现。若产品依赖 RSSI 随时间变化，需要补时间窗口与对应测试，不能只看平滑公式。</p></blockquote>
+<h3 id="4-7-设备身份-uuid-不是-sn">4.7 设备身份：UUID 不是 SN</h3>
+<p>这是架构 §5.12 反复强调的红线：</p>
+<ul class="l2"><li><code>CBPeripheral.identifier</code> 是 <strong>iOS 给外设的本地 UUID</strong>，每台手机独立，重装 App/换机可能变化。</li><li>它只能用于<strong>本机本次安装内</strong>的查找/恢复。</li><li>业务主键应该是设备 SN / 服务端 ID / 芯片唯一 ID。</li><li>当前 nRF52832 协议<strong>没有“读 Device ID”命令</strong>，只有未授权 Shell 能打印芯片 ID。</li><li>因此 <code>DeviceLinkIntent.identityKey</code> 目前是 <code>nil</code>，设备业务身份状态是 <strong>unresolved</strong>。</li></ul>
+<p>实践后果：</p>
+<div class="table-wrap"><table><thead><tr><th>场景</th><th>现在能做什么</th><th>不能做什么</th></tr></thead><tbody><tr><td>已知设备列表</td><td>用 <code>peripheralUUID</code> 在本机查找</td><td>跨手机/跨重装识别同一台设备</td></tr><tr><td>服务端绑定</td><td>暂不能可靠绑定</td><td>不能把 UUID 当 SN 上传</td></tr><tr><td>UI 展示</td><td>显示广播名/用户命名</td><td>不能把 UUID 当“设备 ID”展示给用户</td></tr><tr><td>授权/绑定</td><td>等固件补命令</td><td>不能自己发明一个 SN 命令</td></tr></tbody></table></div>
+<blockquote class="lede"><p>产品里的“设备 ID”字段是用户可编辑的显示/绑定标识，不等同于芯片唯一 ID。不要把它和 <code>CBPeripheral.identifier</code> 混用。</p></blockquote>
+<h3 id="4-8-扫描排障清单">4.8 扫描排障清单</h3>
+<p>按顺序检查，不要跳：</p>
+<ol><li><strong>蓝牙是否可用</strong>：<code>BLEAvailability == .poweredOn</code>？未授权/关闭/不支持都会导致空列表。</li><li><strong>Service UUID 是否在广播里</strong>：用 nRF Connect 看 Advertising Data；没有就找固件。</li><li><strong>UUID 是否完整/正确</strong>：128-bit 不能只写后 16 位；大小写不影响，但拼写要一致。</li><li><strong>是否在扫描</strong>：<code>Scanner.start</code> 是否被调用？页面不可见是否被 <code>stop()</code>？</li><li><strong>是否超过 60s</strong>：<code>CoreBluetoothAdapter</code> 到点会 <code>stopScan()</code>，但<strong>不会发出“扫描已停止”事件</strong>；<code>Scanner</code>/UI 的 <code>isScanning</code> 不会自动复位，需要上层自己接线或由用户重新点扫描。</li><li><strong>RSSI 是否低于 -90</strong>：太远会被过滤。</li><li><strong>设备是否已被其他手机连接</strong>：已连接设备通常停止广播，扫不到。</li><li><strong>是否同名多台</strong>：列表去重/排序是否让你误以为“只有一台”。</li></ol>
+<details class="quiz"><summary>4.9 练习</summary>
+<ol><li>设备在 nRF Connect 能看到，HLQLink 看不到。列出至少 4 个可能原因。</li><li>为什么 <code>allowDuplicates=false</code> 时 RSSI 平滑意义有限？如果要实时信号，应该改什么？</li><li>一台设备换手机后“已知设备”丢了，是 bug 吗？为什么？</li><li><code>minRSSI=-90</code> 和 <code>maxVisible=30</code> 分别解决什么问题？可能带来什么副作用？</li><li>如果固件只在 Scan Response 里放 Service UUID，iOS 带过滤扫描还能发现吗？为什么？</li></ol>
+<hr>
+</details>
+</section>
+
+    <section class="chapter" id="ch-5" aria-labelledby="ch-5-h">
+<h2 id="ch-5-h">05 · 连接与发现：从“看到”到“可用”</h2>
+<h3 id="5-1-连接参数-app-不能控制-但必须理解">5.1 连接参数：App 不能控制，但必须理解</h3>
+<p>BLE 连接由一组参数控制：</p>
+<div class="table-wrap"><table><thead><tr><th>参数</th><th>含义</th><th>谁决定</th><th>对 App 的影响</th></tr></thead><tbody><tr><td>Connection Interval</td><td>两次连接事件的间隔</td><td>外设提议 + iOS 裁决</td><td>延迟、吞吐、功耗</td></tr><tr><td>Slave Latency</td><td>外设可以跳过的连接事件数</td><td>外设提议 + iOS 裁决</td><td>省电，但会增加下行延迟</td></tr><tr><td>Supervision Timeout</td><td>多久收不到包判定断连</td><td>协商</td><td>断连检测时间</td></tr><tr><td>MTU</td><td>一次 ATT 包的最大字节</td><td>iOS 协商</td><td>分片大小</td></tr><tr><td>Tx Power</td><td>发射功率</td><td>外设</td><td>距离/RSSI</td></tr></tbody></table></div>
+<p>HLQLink 不提供“设置连接参数”的 API，也不应该提供。App 能做的是：</p>
+<ul class="l2"><li>连接后读 <code>maximumWriteValueLength</code>，按实际值分片；</li><li>减少往返（合并命令、避免无意义轮询）；</li><li>给每条命令设置合理超时；</li><li>断连后按策略重连，而不是假设“马上会好”。</li></ul>
+<blockquote class="lede"><p>如果真机测试发现“连接间隔太大导致慢”，先确认是设备提议、iOS 裁决还是固件处理慢。App 侧改不了连接间隔，改代码通常没用。</p></blockquote>
+<h3 id="5-2-断连原因与重连决策">5.2 断连原因与重连决策</h3>
+<p><code>DisconnectionReason</code> 区分了不同断连语义：</p>
+<div class="table-wrap"><table><thead><tr><th>原因</th><th>含义</th><th>自动重连？</th><th>UI 建议</th></tr></thead><tbody><tr><td><code>userInitiated</code></td><td>用户主动断开</td><td>否</td><td>显示“已断开”，提供连接按钮</td></tr><tr><td><code>remoteRequested</code></td><td>设备主动断开</td><td>是</td><td>显示“设备断开，正在重连”</td></tr><tr><td><code>supervisionTimeout</code></td><td>超时未收到包（走远/干扰）</td><td>是</td><td>显示“信号丢失，正在重连”</td></tr><tr><td><code>linkLost(String?)</code></td><td>链路错误</td><td>是</td><td>同上，附诊断信息</td></tr><tr><td><code>bluetoothPoweredOff</code></td><td>蓝牙关闭</td><td>不立即重连；当前实现只置断连，<strong>电源恢复后不会自动重连</strong>（见下方说明）</td><td>提示打开蓝牙；用户回前台后手动重连</td></tr><tr><td><code>systemReset</code></td><td>系统蓝牙栈重置</td><td>否</td><td>提示稍后重试</td></tr><tr><td><code>unrecoverable(String)</code></td><td>绑定冲突/固件不支持</td><td>否</td><td>明确错误，不自动重试</td></tr></tbody></table></div>
+<p>两个容易混淆的点：</p>
+<ol><li><strong><code>bluetoothPoweredOff</code> 不是“重连失败”</strong>。电源关闭时重连没有意义；<code>CentralGateway</code> 会转为 <code>.disconnected(reason: .bluetoothPoweredOff)</code>，但<strong>当前代码没有在电源恢复时重新读取连接意图</strong>：成功恢复后 <code>pendingRestoreIntent</code> 已被清空，普通首次连接则从未设置它；<code>availabilityChanged(.poweredOn)</code> 只会调用 <code>resumePendingRestoreIfNeeded()</code>，而后者拿不到意图就返回。因此“关蓝牙再开，自动连回来”目前是<strong>缺口</strong>，需要上层在电源恢复事件后重新发起连接，或后续把“当前目标”也纳入恢复路径。不要把它写成已实现能力。</li><li><strong>“设备被其他手机连接”要单独处理</strong>。它可能表现为 <code>remoteRequested</code> 或 <code>linkLost</code>，但产品规则是提示后<strong>不自动重试</strong>。不能只看 <code>DisconnectionReason</code> 就自动重连。</li></ol>
+<h3 id="5-3-发现服务与特征">5.3 发现服务与特征</h3>
+<p>连接成功后，必须按顺序做：</p>
+<pre><code class="lang-text">connect
+  → discoverServices([serviceUUID])
+  → discoverCharacteristics(nil, for: service)
+  → 校验 command / notify 特征存在且属性匹配
+  → setNotifyValue(true, for: notify)
+  → 等 didUpdateNotificationStateFor(isNotifying == true)
+  → ready</code></pre>
+<p>为什么不能跳步：</p>
+<ul class="l2"><li><strong>服务发现是异步的</strong>：<code>discoverServices</code> 只是发起请求，结果在 delegate 回调里。</li><li><strong>特征发现也是异步的</strong>：服务对象有了，不代表特征已经填充。</li><li><strong>订阅也是异步的</strong>：<code>setNotifyValue</code> 是写 CCCD，结果在 <code>didUpdateNotificationStateFor</code>。</li><li><strong>特征属性要校验</strong>：UUID 对了但属性不对（例如只读），写入仍会失败。</li></ul>
+<p>HLQLink 的 <code>CoreBluetoothAdapter</code> 把这些回调串成一条 async 流程：<code>discover(_:)</code> 的 continuation 只在订阅成功后 resume。这样上层看到的 <code>ready</code> 就是“真的可用”，不是“connect 回调到了”。</p>
+<h3 id="5-4-连接状态机">5.4 连接状态机</h3>
+<p>架构 §5.2 冻结的 <code>BLEConnectionState</code>：</p>
+<pre><code class="lang-swift">enum BLEConnectionState: Sendable, Equatable {
+    case disconnected(reason: DisconnectionReason?)
+    case queuedForReconnect(attempt: Int, nextRetryAt: Date)
+    case scanning
+    case connecting(startedAt: Date)
+    case discoveringServices(progress: DiscoveryProgress)
+    case negotiatingSecurity
+    case ready(capabilities: DeviceCapabilities)
+    case disconnecting
+    case failed(ConnectionFailure)
+}</code></pre>
+<p class="mermaid-hint">以下为原文 Mermaid 源码（保留原样，便于复制到支持 Mermaid 的环境渲染）</p><pre><code class="lang-mermaid">stateDiagram-v2
+    [*] --&gt; disconnected
+    disconnected --&gt; connecting: 用户选择设备
+    connecting --&gt; discoveringServices: didConnect
+    discoveringServices --&gt; ready: 服务/特征/订阅完成
+    ready --&gt; disconnecting: 用户断开
+    disconnecting --&gt; disconnected
+    ready --&gt; disconnected: 链路丢失
+    disconnected --&gt; queuedForReconnect: 可重试断连
+    queuedForReconnect --&gt; connecting: 退避到期
+    queuedForReconnect --&gt; failed: 次数耗尽
+    connecting --&gt; failed: 超时/失败
+    discoveringServices --&gt; failed: 缺服务/特征/订阅失败
+    failed --&gt; connecting: 手动重试
+    disconnected --&gt; scanning: 扫描（独立 Scanner）
+    scanning --&gt; connecting: 选中设备</code></pre>
+<blockquote class="lede"><p>图中 <code>scanning</code> 是枚举里的合法状态，但当前实现中扫描由 <code>Scanner</code> 独立管理，不经过 <code>CentralGateway</code> 的连接状态机。实际连接路径通常是 <code>disconnected → connecting → discoveringServices → ready</code>。<code>negotiatingSecurity</code> 是给 <code>SecureChannel</code> 预留的，当前未启用。</p></blockquote>
+<h4>合法迁移表</h4>
+<p><code>CentralGateway.isLegal(from:to:)</code> 是唯一裁决：</p>
+<div class="table-wrap"><table><thead><tr><th>当前状态</th><th>允许的下一状态</th></tr></thead><tbody><tr><td><code>disconnected</code> / <code>failed</code></td><td><code>connecting</code>、<code>scanning</code>、<code>queuedForReconnect</code>、<code>disconnected</code>、<code>failed</code></td></tr><tr><td><code>queuedForReconnect</code></td><td><code>connecting</code>、<code>disconnected</code>、<code>failed</code>、<code>queuedForReconnect</code></td></tr><tr><td><code>scanning</code></td><td><code>connecting</code>、<code>disconnected</code>、<code>failed</code>、<code>scanning</code></td></tr><tr><td><code>connecting</code></td><td><code>discoveringServices</code>、<code>failed</code>、<code>disconnected</code></td></tr><tr><td><code>discoveringServices</code></td><td><code>ready</code>、<code>failed</code>、<code>disconnected</code></td></tr><tr><td><code>negotiatingSecurity</code></td><td><code>ready</code>、<code>failed</code>、<code>disconnected</code></td></tr><tr><td><code>ready</code></td><td><code>disconnecting</code>、<code>disconnected</code>、<code>failed</code></td></tr><tr><td><code>disconnecting</code></td><td><code>disconnected</code>、<code>failed</code></td></tr></tbody></table></div>
+<p>特别注意：</p>
+<ul class="l2"><li><strong><code>ready → queuedForReconnect</code> 不合法</strong>。链路丢失时先 <code>ready → disconnected</code>，再由 <code>scheduleReconnect()</code> 进入 <code>queuedForReconnect</code>。这样 UI 能先看到“断开”，再看到“重连中”。</li><li><strong>非法迁移在 DEBUG 下断言，Release 下忽略</strong>。所以不能依赖断言兜底；单测必须覆盖所有合法/非法边。</li><li><strong>状态变更唯一出口是 <code>CentralGateway.transition()</code></strong>。View、Model、插件都不能直接改状态。</li></ul>
+<h4>为什么不用布尔量</h4>
+<p>如果 UI 里有：</p>
+<pre><code class="lang-swift">var isConnected: Bool
+var isConnecting: Bool
+var isReconnecting: Bool</code></pre>
+<p>它们可以组合出 8 种状态，其中大部分非法（例如 <code>isConnected &amp;&amp; isConnecting</code>）。用 enum 后，状态是<strong>互斥</strong>的，<code>switch</code> 必须穷尽，新增状态会强迫所有 UI 更新。这是“编译期穷尽”的价值。</p>
+<h3 id="5-5-状态机的三条不变量">5.5 状态机的三条不变量</h3>
+<ol><li><strong>单连接</strong>：同一时间最多一个 <code>.ready</code> 设备；切换设备必须先断开当前设备。</li><li><strong>单出口</strong>：只有 <code>CentralGateway.transition()</code> 能改状态；插件/Feature 只能读。</li><li><strong>事件串行</strong>：<code>CentralGateway</code> 是 actor，所有 <code>TransportEvent</code> 串行处理；不要在多处并发调用 <code>connect</code>/<code>disconnect</code>。</li></ol>
+<blockquote class="lede"><p>这三条看起来“太严格”，但它们是 BLE 状态可解释的前提。BLE 回调本身是异步且可能乱序的（例如断连事件和写入完成事件交错），没有单出口和串行化，UI 一定会出现“已连接但正在重连”的矛盾状态。</p></blockquote>
+<h3 id="5-6-错误模型-四层-禁止越层">5.6 错误模型：四层，禁止越层</h3>
+<p>架构 §5.11 把错误分成四层：</p>
+<div class="table-wrap"><table><thead><tr><th>层</th><th>类型</th><th>典型错误</th><th>谁处理</th></tr></thead><tbody><tr><td>L1 传输</td><td><code>BLETransportError</code></td><td><code>unavailable</code>、<code>connectionTimeout</code>、<code>characteristicNotFound</code>、<code>writeFailed</code>、<code>payloadTooLarge</code></td><td><code>CentralGateway</code> → 转成 <code>BLELinkError</code></td></tr><tr><td>链路</td><td><code>BLELinkError</code></td><td><code>notReady</code>、<code>requestTimeout</code>、<code>retryExhausted</code>、<code>shutdown</code>、<code>unauthorizedDevice</code>、<code>busy</code></td><td><code>DeviceSession</code> / 插件门面</td></tr><tr><td>帧协议</td><td><code>LinkProtocolError</code></td><td><code>invalidSync</code>、<code>truncatedFrame</code>、<code>checksumMismatch</code>、<code>frameTooLong</code>、<code>deviceError</code>、<code>unmatchedResponse</code>、<code>encodingFailed</code></td><td>插件层翻译</td></tr><tr><td>设备业务</td><td><code>BallisticLinkFailure</code></td><td><code>device(status)</code>、<code>unexpectedFrame</code>、<code>malformedResponse</code>、<code>invalidParameters</code>、<code>link</code></td><td>Feature / Model</td></tr></tbody></table></div>
+<p>规则：</p>
+<ul class="l2"><li><strong>Feature 与 Model 只看得到后两层</strong>；不能把 <code>CBError</code>、<code>CBPeripheral</code> 泄露出去。</li><li><strong>蓝牙层不产出用户文案</strong>；Feature 负责把错误映射成“发生了什么 + 怎么办”。</li><li><strong>不要把所有错误都变成“连接失败”</strong>。<code>characteristicNotFound</code> 是固件/协议问题，不是信号问题；<code>checksumMismatch</code> 是帧/干扰问题，不是授权问题。</li></ul>
+<h3 id="5-7-state-restoration-清单">5.7 State Restoration 清单</h3>
+<p>架构 §5.7 要求五项全部实现：</p>
+<div class="table-wrap"><table><thead><tr><th>#</th><th>要求</th><th>落点</th><th>当前状态</th></tr></thead><tbody><tr><td>1</td><td><code>UIBackgroundModes = [bluetooth-central]</code></td><td><code>HLQLink/Info.plist</code></td><td>已落地（ADR 0010）</td></tr><tr><td>2</td><td><code>CBCentralManager</code> 带 <code>RestoreIdentifierKey</code>，启动早期创建</td><td><code>CoreBluetoothAdapter(restoreIdentifier:)</code> + <code>AppContainer.bootstrap()</code></td><td>已落地</td></tr><tr><td>3</td><td><code>willRestoreState</code> 恢复的 peripheral 重设 delegate，重新发现服务</td><td><code>CoreBluetoothAdapterDelegate</code> → <code>.restored</code> → <code>CentralGateway.attachRestored</code></td><td>已落地</td></tr><tr><td>4</td><td>恢复后重新 <code>setNotifyValue(true)</code></td><td><code>attachRestored</code> 复用 <code>discover</code> 流程</td><td>已落地</td></tr><tr><td>5</td><td>连接意图持久化，不只存内存</td><td><code>DeviceLinkIntent</code> + <code>ConnectionIntentStore</code> + SwiftData</td><td>已落地</td></tr></tbody></table></div>
+<p>恢复的两条路径：</p>
+<div class="table-wrap"><table><thead><tr><th>路径</th><th>触发</th><th>行为</th></tr></thead><tbody><tr><td>系统交还连接</td><td><code>willRestoreState</code></td><td>不重新 connect；重设 delegate、重新 discover、重新订阅</td></tr><tr><td>冷启动恢复</td><td>App 启动，读到 <code>DeviceLinkIntent</code></td><td><code>retrievePeripherals</code> 取回句柄，再走正常 <code>connect</code></td></tr></tbody></table></div>
+<p>必须知道的限制：</p>
+<ul class="l2"><li><strong>恢复不恢复 GATT 订阅</strong>。系统只交还连接；CCCD 要重新写。</li><li><strong>恢复不恢复特征对象/句柄</strong>。必须重新发现。</li><li><strong>用户强制退出 App 后，系统不会恢复</strong>。不要向用户承诺“杀了 App 也能后台重连”。</li><li><strong>恢复只取最近一台</strong>。并发连接上限是 1；其它意图保留，供以后切换。</li><li><strong><code>restoreIdentifier</code> 要稳定</strong>。不要每次启动生成随机值；登出清理时要考虑是否清除。</li></ul>
+<h3 id="5-8-连接失败诊断表">5.8 连接失败诊断表</h3>
+<div class="table-wrap"><table><thead><tr><th>现象</th><th>最可能卡在哪</th><th>先看什么</th><th>处置</th></tr></thead><tbody><tr><td><code>connect</code> 超时</td><td>广播/距离/设备已连</td><td>RSSI、设备是否被其他手机占用、是否停止广播</td><td>靠近、断开其他手机、重扫</td></tr><tr><td><code>didFailToConnect</code></td><td>链路/固件</td><td>错误描述、设备日志</td><td>重试；持续失败找固件</td></tr><tr><td>服务找不到</td><td>UUID/广播/固件</td><td>完整 UUID、nRF Connect 的 GATT 树</td><td>修 UUID；确认固件服务</td></tr><tr><td>特征找不到</td><td>UUID/固件版本</td><td><code>service.characteristics</code></td><td>对照固件版本；不要猜</td></tr><tr><td>订阅失败</td><td>属性/固件</td><td><code>properties.contains(.notify)</code>、错误描述</td><td>换特征；找固件</td></tr><tr><td><code>ready</code> 但命令超时</td><td>写错通道/设备未授权/帧错</td><td>写入特征、原始 hex、<code>unauthorizedDevice</code></td><td>查通道；查授权；抓帧</td></tr><tr><td>连上就断</td><td>电源/距离/固件复位</td><td>断连 reason、RSSI、设备日志</td><td>靠近；查固件；看是否复位</td></tr><tr><td>重连循环</td><td>设备已连其他手机/绑定冲突</td><td>断连 reason、设备指示灯</td><td>提示用户；停止自动重试</td></tr></tbody></table></div>
+<blockquote class="lede"><p><code>unauthorizedDevice</code> 是 nRF52832 的特殊行为：未授权时可能对协议包<strong>完全不响应</strong>，表现为超时，而不是明确错误。不要把所有超时都归因于“信号差”。</p></blockquote>
+<h3 id="5-9-ui-如何绑定状态">5.9 UI 如何绑定状态</h3>
+<p>UI 只允许绑定 <code>BLEConnectionState</code> 并 <code>switch</code> 穷尽。推荐映射：</p>
+<div class="table-wrap"><table><thead><tr><th>状态</th><th>UI</th></tr></thead><tbody><tr><td><code>.disconnected(reason:)</code></td><td>显示原因 + “连接”按钮；用户主动断开不自动重连</td></tr><tr><td><code>.queuedForReconnect(attempt:nextRetryAt:)</code></td><td>“正在重连（第 n 次）”，显示倒计时/取消</td></tr><tr><td><code>.scanning</code></td><td>扫描雷达/列表；页面不可见立即停</td></tr><tr><td><code>.connecting</code></td><td>“连接中…”，可取消</td></tr><tr><td><code>.discoveringServices</code></td><td>“准备设备…”，显示进度（如果有多服务）</td></tr><tr><td><code>.negotiatingSecurity</code></td><td>“安全握手…”（当前未用）</td></tr><tr><td><code>.ready(capabilities:)</code></td><td>“已连接”；显示信号/电量/固件（如有）</td></tr><tr><td><code>.disconnecting</code></td><td>“断开中…”</td></tr><tr><td><code>.failed(failure)</code></td><td>明确错误 + 重试；不要显示“未知错误”</td></tr></tbody></table></div>
+<p>原则：</p>
+<ul class="l2"><li><strong>设备状态是第一现场</strong>（产品原则一）：Shoot 和设备页常驻状态条，重连就近可用。</li><li><strong>不要用 toast 代替状态</strong>：BLE 状态是持续的，不是一次性事件。</li><li><strong>不要把 <code>.ready</code> 当成永久</strong>：链路随时可能断；UI 要能回到重连态。</li></ul>
+<hr>
+</section>
+
+    <section class="chapter" id="ch-6" aria-labelledby="ch-6-h">
+<h2 id="ch-6-h">06 · 数据链路：写入、通知、分片与流控</h2>
+<h3 id="6-1-两种写入">6.1 两种写入</h3>
+<div class="table-wrap"><table><thead><tr><th>模式</th><th>ATT 确认</th><th>速度</th><th>可靠性</th><th>适用</th></tr></thead><tbody><tr><td><code>.withResponse</code></td><td>有</td><td>较慢（每片等 ACK）</td><td>高</td><td>控制命令、参数、OTA</td></tr><tr><td><code>.withoutResponse</code></td><td>无</td><td>较快</td><td>低（可能丢）</td><td>高频非关键数据</td></tr></tbody></table></div>
+<p>HLQLink 的默认策略：</p>
+<ul class="l2"><li><code>GATTLinkSpec.defaultWriteMode = .withResponse</code>；</li><li>控制指令与 OTA 一律 <code>withResponse</code>（架构 §5.5）；</li><li><code>withoutResponse</code> 只用于高频非关键数据，并且必须实现流控。</li></ul>
+<p>为什么控制命令必须 <code>withResponse</code>：</p>
+<ul class="l2"><li>没有 ATT 确认，写入可能因为缓冲区满/链路忙而静默失败；</li><li>设备业务层还没有响应，App 无法区分“没写进去”和“写了但设备没处理”；</li><li>重试/幂等需要知道“上一次到底有没有到设备”。</li></ul>
+<h3 id="6-2-通知与指示">6.2 通知与指示</h3>
+<div class="table-wrap"><table><thead><tr><th>模式</th><th>应用层确认</th><th>延迟</th><th>适用</th></tr></thead><tbody><tr><td>Notify</td><td>无</td><td>低</td><td>结果、传感器、状态</td></tr><tr><td>Indicate</td><td>有</td><td>较高</td><td>关键配置、必须确认的事件</td></tr></tbody></table></div>
+<p>HLQLink 用 <code>result</code> 特征的 <strong>notify</strong>：</p>
+<ul class="l2"><li>命令响应；</li><li>计算结果；</li><li>设备主动的 <code>0x06</code> 传感器请求。</li></ul>
+<p>注意：</p>
+<ul class="l2"><li><strong>Notify 不是“可靠消息队列”</strong>。链路层会重传，但 App 的 <code>AsyncStream</code> 缓冲可能丢旧值（这是设计选择）。</li><li><strong>Notify 有顺序</strong>。同一特征上的通知按链路顺序到达；但跨特征没有全局顺序。</li><li><strong>Notify 可能粘包/半包</strong>。一次 <code>didUpdateValue</code> 可能包含半帧、一帧或多帧；必须走 <code>FrameCodec</code> 的缓冲循环。</li></ul>
+<h3 id="6-3-mtu-与分片">6.3 MTU 与分片</h3>
+<p>iOS 连接后：</p>
+<pre><code class="lang-swift">let maxWithResponse = peripheral.maximumWriteValueLength(for: .withResponse)
+let maxWithoutResponse = peripheral.maximumWriteValueLength(for: .withoutResponse)</code></pre>
+<p>这两个值是<strong>应用层一次能写的字节数</strong>，已经扣除了 ATT 头。不要自己再减 3。</p>
+<p>HLQLink 的分片：</p>
+<pre><code class="lang-swift">let size = MTUNegotiator.fragmentSize(systemMaximum: maxWithResponse)
+let strategy = WriteStrategy(mode: .withResponse, fragmentSize: size)
+let fragments = strategy.fragments(of: frameBytes)
+for fragment in fragments {
+    try await gateway.write(fragment, to: commandUUID, mode: .withResponse)
+}</code></pre>
+<p>举例：</p>
+<div class="table-wrap"><table><thead><tr><th>帧</th><th>大小</th><th>MTU/写入上限</th><th>分片</th></tr></thead><tbody><tr><td><code>GET_RESULT</code></td><td>5B</td><td>20B</td><td>1</td></tr><tr><td><code>SET_PARAMS</code></td><td>81B（5 + 76）</td><td>20B</td><td>5（20+20+20+20+1）</td></tr><tr><td><code>SET_PARAMS</code></td><td>81B</td><td>185B</td><td>1</td></tr><tr><td><code>GET_RESULT</code> ready</td><td>48B</td><td>20B</td><td>3（20+20+8）</td></tr><tr><td><code>GET_RESULT</code> ready</td><td>48B</td><td>185B</td><td>1</td></tr></tbody></table></div>
+<blockquote class="lede"><p>注意：<code>SET_PARAMS</code> 的帧总长是 <code>5 + 76 = 81</code>，不是 76。<code>LEN</code> 只算 payload，CRC 和头尾另算。</p></blockquote>
+<h3 id="6-4-半包-粘包与重组">6.4 半包、粘包与重组</h3>
+<p>BLE 给的是字节块，不是消息。可能出现：</p>
+<p><strong>半包</strong>：</p>
+<pre><code class="lang-text">第一次 notify: A5 03 00 01
+第二次 notify: 40</code></pre>
+<p><strong>粘包</strong>：</p>
+<pre><code class="lang-text">一次 notify: A5 03 00 01 40 A5 04 ...（下一帧）</code></pre>
+<p><strong>分片写入</strong>：</p>
+<pre><code class="lang-text">App write 1: A5 01 4C ...（前 20B）
+App write 2: ...（中间 20B）
+...</code></pre>
+<p><code>DeviceSession</code> 的处理：</p>
+<ol><li>把每次 <code>inbound(Data)</code> 追加到 <code>receiveBuffer</code>；</li><li>循环调用 <code>framing.decode(from: &amp;receiveBuffer)</code>；</li><li>返回 <code>nil</code> 表示“不够一帧”，<strong>不消费缓冲</strong>，直接返回等下一块；</li><li>返回 <code>frame</code> 表示消费了一帧，继续循环（处理粘包）；</li><li>抛 <code>LinkProtocolError</code> 表示帧错误，记录诊断并清空缓冲。</li></ol>
+<blockquote class="lede"><p>安全阀：单次 <code>ingest</code> 最多循环 64 帧，防止异常字节流让解码循环停不下来；没处理完的字节留在缓冲里，等下一次通知继续。正常粘包远小于这个上限。</p></blockquote>
+<p><code>BallisticFrameCodec.decode</code> 的关键行为：</p>
+<ul class="l2"><li>空缓冲 → <code>nil</code>；</li><li>首字节不是 <code>0xA5</code> → <code>invalidSync</code>；</li><li>不足 5 字节 → <code>nil</code>；</li><li><code>0x04</code> 且长度/CRC 符合就绪帧 → 消费 48 字节；</li><li>否则读 <code>LEN</code>，总长 <code>3 + LEN + 2</code>；不足 → <code>nil</code>；CRC 错 → <code>checksumMismatch</code>；否则消费。</li></ul>
+<blockquote class="lede"><p>这就是为什么不能“收到一次通知就解析一次”。BLE 不保证消息边界，帧层必须自己找边界。</p></blockquote>
+<h3 id="6-5-asyncstream-的缓冲策略">6.5 AsyncStream 的缓冲策略</h3>
+<p>Swift 的 <code>AsyncStream</code> 默认是<strong>无界缓冲</strong>。对高频传感器数据，这意味着内存会一直涨；对命令响应，这意味着旧响应可能排在新响应后面。HLQLink 要求显式指定：</p>
+<div class="table-wrap"><table><thead><tr><th>流</th><th>策略</th><th>理由</th></tr></thead><tbody><tr><td>命令响应</td><td>无缓冲/单值</td><td>响应必须和请求配对，不能被覆盖</td></tr><tr><td>状态事件</td><td><code>.bufferingNewest(32)</code></td><td>允许短暂积压，旧状态可丢</td></tr><tr><td>高频传感器</td><td><code>.bufferingNewest(1)</code></td><td>只要最新值，旧值无意义</td></tr><tr><td>历史同步</td><td>unbounded + 应用层分页</td><td>不能丢，但必须分页/背压</td></tr></tbody></table></div>
+<p>代码里的例子：</p>
+<pre><code class="lang-swift">// 设备主动帧：允许 32 条积压
+AsyncStream(bufferingPolicy: .bufferingNewest(32)) { continuation in
+    // ...
+}
+
+// 传感器请求：只要最新一次
+AsyncStream(bufferingPolicy: .bufferingNewest(1)) { continuation in
+    // ...
+}</code></pre>
+<blockquote class="lede"><p>不要用默认 <code>AsyncStream</code> 处理高频数据。默认无界 = 内存泄漏的另一种写法。</p></blockquote>
+<h3 id="6-6-无响应写入的流控">6.6 无响应写入的流控</h3>
+<p><code>withoutResponse</code> 没有 ATT ACK，系统用 <code>canSendWriteWithoutResponse</code> 和 <code>peripheralIsReady(toSendWriteWithoutResponse:)</code> 做流控：</p>
+<pre><code class="lang-swift">if !peripheral.canSendWriteWithoutResponse {
+    // 等 peripheralIsReady 回调，不要忙等
+}</code></pre>
+<p>HLQLink 的 <code>CoreBluetoothAdapter</code> 有 <code>readyWrite</code> 等待机制：当 <code>canSendWriteWithoutResponse == false</code> 时挂起，等 <code>peripheralIsReady</code> 再写，并有 2s 超时。这个逻辑只用于 <code>withoutResponse</code>；<code>withResponse</code> 由 ATT ACK 自然流控。</p>
+<h3 id="6-7-hlqlink-的写入路径">6.7 HLQLink 的写入路径</h3>
+<p class="mermaid-hint">以下为原文 Mermaid 源码（保留原样，便于复制到支持 Mermaid 的环境渲染）</p><pre><code class="lang-mermaid">flowchart LR
+    A[&quot;BallisticLink&quot;] --&gt; B[&quot;DeviceSession.execute&quot;]
+    B --&gt; C[&quot;CommandBus.submit&quot;]
+    C --&gt; D[&quot;LinkFraming.encode&quot;]
+    D --&gt; E[&quot;WriteStrategy.fragments&quot;]
+    E --&gt; F[&quot;CentralGateway.write&quot;]
+    F --&gt; G[&quot;CoreBluetoothAdapter.write&quot;]
+    G --&gt; H[&quot;CBPeripheral.writeValue&quot;]
+    H --&gt; I[&quot;nRF52832&quot;]</code></pre>
+<p>每一层的职责：</p>
+<div class="table-wrap"><table><thead><tr><th>层</th><th>做什么</th><th>不做什么</th></tr></thead><tbody><tr><td><code>BallisticLink</code></td><td>业务命令、参数校验、超时选择</td><td>不拼字节、不碰 CB</td></tr><tr><td><code>DeviceSession</code></td><td>选择通道、分片、写、收、解码</td><td>不做业务语义</td></tr><tr><td><code>CommandBus</code></td><td>排队、超时、重试、幂等、配对</td><td>不做字节布局</td></tr><tr><td><code>CentralGateway</code></td><td>连接状态、GATT 透传、错误转换</td><td>不做协议解析</td></tr><tr><td><code>CoreBluetoothAdapter</code></td><td>CB 调用、delegate 翻译、队列保护</td><td>不做重试/决策</td></tr></tbody></table></div>
+<h3 id="6-8-两个写通道">6.8 两个写通道</h3>
+<p>设备提供 <code>command</code> 和 <code>params</code> 两个可写特征：</p>
+<ul class="l2"><li><code>command</code>：主流程写命令帧（<code>SET_PARAMS</code>、<code>CALCULATE</code>、<code>GET_RESULT</code> 等）；</li><li><code>params</code>：参数同步的备用通道，当前主流程未使用。</li></ul>
+<p><code>DeviceSession.writeRaw</code> 的选择：</p>
+<pre><code class="lang-swift">switch channel {
+case .command: target = characteristics.command
+case .params:  target = characteristics.params ?? characteristics.command
+}</code></pre>
+<p>注意：</p>
+<ul class="l2"><li>如果设备没有 <code>params</code> 特征，<code>params</code> 通道回退到 <code>command</code>；</li><li>不要因为 <code>params</code> 存在就绕过命令帧；它仍然需要符合固件的解析规则；</li><li>两个通道的写入模式都由 <code>GATTLinkSpec.defaultWriteMode</code> 决定。</li></ul>
+<details class="quiz"><summary>6.9 练习</summary>
+<ol><li>一个 81 字节的 <code>SET_PARAMS</code> 帧，在写入上限 20B 时要分几片？每片多少字节？</li><li>一个 48 字节的 ready 帧，在写入上限 20B 时要分几片？</li><li>为什么 <code>writeValue</code> 的完成回调不能代表“设备已执行”？</li><li>一次 notify 收到 <code>A5 03 00 01</code>，下一次收到 <code>40</code>，<code>FrameCodec</code> 应该返回什么？</li><li>为什么命令响应用无界 <code>AsyncStream</code> 是危险的？</li><li><code>withoutResponse</code> 在什么情况下必须等 <code>peripheralIsReady</code>？</li></ol>
+</details>
+<h3 id="6-10-常见坑">6.10 常见坑</h3>
+<div class="table-wrap"><table><thead><tr><th>现象</th><th>原因</th><th>修复</th></tr></thead><tbody><tr><td>写超长</td><td>没按 <code>maximumWriteValueLength</code> 分片</td><td>用 <code>WriteStrategy</code></td></tr><tr><td>只发了一次 write 就等响应</td><td>大帧被分片，设备还没收全</td><td>等所有分片写完；设备按 LEN 重组</td></tr><tr><td>收到半帧就报错</td><td>把 <code>nil</code> 当错误</td><td><code>nil</code> = 继续等；只有 <code>LinkProtocolError</code> 才是错</td></tr><tr><td>粘包只解析第一帧</td><td>没循环 decode</td><td><code>while</code> 直到 <code>nil</code></td></tr><tr><td>高频数据内存涨</td><td>默认无界 <code>AsyncStream</code></td><td><code>.bufferingNewest(1)</code></td></tr><tr><td>无响应写入丢包</td><td>没做流控</td><td>检查 <code>canSendWriteWithoutResponse</code>，等 ready</td></tr><tr><td>重连后收不到通知</td><td>没重新订阅</td><td><code>setNotifyValue(true)</code></td></tr><tr><td>写到了只读特征</td><td>没检查 properties</td><td>发现特征时校验</td></tr></tbody></table></div>
+<hr>
+</section>
+
+    <section class="chapter" id="ch-7" aria-labelledby="ch-7-h">
+<h2 id="ch-7-h">07 · 帧协议：为什么 BLE 之上还要一层</h2>
+<h3 id="7-1-为什么不能直接写-json">7.1 为什么不能直接写 JSON</h3>
+<p>理论上可以在 GATT 上发 JSON，但在这个项目里不合适：</p>
+<div class="table-wrap"><table><thead><tr><th>维度</th><th>JSON</th><th>固定二进制帧</th></tr></thead><tbody><tr><td>体积</td><td>大（字段名、引号、空格）</td><td>小（76B 参数包）</td></tr><tr><td>固件解析</td><td>需要 JSON 解析器/内存</td><td>按偏移读 float，简单</td></tr><tr><td>错误检测</td><td>依赖传输层</td><td>CRC 明确</td></tr><tr><td>版本演进</td><td>灵活</td><td>需要版本/兼容策略</td></tr><tr><td>调试</td><td>可读</td><td>需要工具/文档</td></tr></tbody></table></div>
+<p>nRF52832 是资源受限的 MCU，协议说明书已经定义了固定字节布局。HLQLink 的职责是<strong>按协议实现</strong>，不是重新设计一套更“现代”的协议。</p>
+<h3 id="7-2-通用帧结构">7.2 通用帧结构</h3>
+<p>【已确认】nRF52832 说明书 V2.0 / <code>BallisticFrameCodec</code>：</p>
+<pre><code class="lang-text">偏移   字段     长度   说明
+0      SYNC     1     固定 0xA5
+1      CMD      1     命令码 / 状态码
+2      LEN      1     payload 长度（0–255）
+3      DATA     LEN   payload
+3+LEN  CRC_L    1     CRC 低字节
+4+LEN  CRC_H    1     CRC 高字节</code></pre>
+<p>总长度 = <code>5 + LEN</code>。</p>
+<p>CRC 范围 = <code>CMD + LEN + DATA</code>，<strong>不包含 SYNC，也不包含 CRC 自身</strong>。CRC 是 CRC-16/Modbus，低字节在前。</p>
+<p>一个空 payload 的 <code>GET_RESULT</code>：</p>
+<pre><code class="lang-text">A5 03 00 01 40
+│  │  │  │  └── CRC_H = 0x40
+│  │  │  └───── CRC_L = 0x01
+│  │  └──────── LEN = 0
+│  └─────────── CMD = 0x03（GET_RESULT）
+└────────────── SYNC = 0xA5</code></pre>
+<p>CRC 计算：</p>
+<pre><code class="lang-text">CRC16_Modbus(03 00) = 0x4001
+wire = 01 40（低字节在前）</code></pre>
+<h3 id="7-3-特殊就绪帧">7.3 特殊就绪帧</h3>
+<p><code>GET_RESULT</code> 的响应不是普通通用帧，而是“结果就绪帧”：</p>
+<pre><code class="lang-text">A5 04 &lt;44 字节结果&gt; CRC_L CRC_H</code></pre>
+<p>总长度 = <code>1 + 1 + 44 + 2 = 48</code>。</p>
+<p>为什么特殊：</p>
+<ul class="l2"><li>第 2 字节 <code>0x04</code> 是<strong>状态码 RESULT_READY</strong>，不是 <code>LEN</code>；</li><li>payload 固定 44 字节（11 个 float32）；</li><li>没有 <code>LEN</code> 字段。</li></ul>
+<p>这就产生了一个协议歧义：<code>0x04</code> 同时也是 <code>GET_VERSION</code> 的命令码。一个 <code>CMD=0x04</code> 的普通帧，如果 <code>LEN=43</code>，总长度也是 48，和就绪帧同长。怎么区分？</p>
+<p><strong>用 CRC 仲裁</strong>：</p>
+<ol><li>先按“就绪帧”解释：取前 48 字节，CRC 范围 <code>bytes[1..&lt;46]</code>；</li><li>如果 CRC 匹配，就是就绪帧；</li><li>否则按通用帧解释：读 <code>LEN</code>，算总长，校验 CRC；</li><li>都不匹配 → <code>checksumMismatch</code> / <code>truncatedFrame</code>。</li></ol>
+<p><code>BallisticFrameCodec.decode</code> 的顺序就是“就绪帧优先”。这不是“看起来像”，而是<strong>校验值仲裁</strong>。架构 §5.9 明确要求：有特殊帧型时，必须用校验值仲裁，不得按“看起来像”猜测。</p>
+<h3 id="7-4-crc-16-modbus">7.4 CRC-16/Modbus</h3>
+<p>参数：</p>
+<div class="table-wrap"><table><thead><tr><th>项</th><th>值</th></tr></thead><tbody><tr><td>多项式</td><td><code>0xA001</code>（<code>0x8005</code> 反转）</td></tr><tr><td>初始值</td><td><code>0xFFFF</code></td></tr><tr><td>输入反射</td><td>是（右移）</td></tr><tr><td>输出异或</td><td>无</td></tr><tr><td>线上字节序</td><td>低字节在前</td></tr></tbody></table></div>
+<p>常见误区：</p>
+<ul class="l2"><li><strong>不是 CRC-16/CCITT</strong>（多项式 <code>0x1021</code>），两者结果不同；</li><li><strong>不是加密</strong>：CRC 只能检测 accidental corruption，不能防篡改；</li><li><strong>CRC 碰撞概率 1/65536</strong>：极端情况下错误帧可能通过，所以还要长度/状态/业务校验；</li><li><strong>CRC 范围不能包含 SYNC</strong>：说明书规定 <code>CMD..DATA</code>，多算/少算都会对不上。</li></ul>
+<p>黄金向量（可用于单测）：</p>
+<div class="table-wrap"><table><thead><tr><th>参与 CRC 的字节</th><th>CRC</th><th>线上两字节</th></tr></thead><tbody><tr><td><code>03 00</code></td><td><code>0x4001</code></td><td><code>01 40</code></td></tr><tr><td><code>04 00</code></td><td><code>0x7003</code></td><td><code>03 70</code></td></tr><tr><td><code>FF 01 02</code></td><td><code>0xA1C1</code></td><td><code>C1 A1</code></td></tr><tr><td><code>12 01 01</code></td><td><code>0x9511</code></td><td><code>11 95</code></td></tr></tbody></table></div>
+<p>对应完整帧：</p>
+<pre><code class="lang-text">GET_RESULT:      A5 03 00 01 40
+GET_VERSION:     A5 04 00 03 70
+ERROR(BUSY):     A5 FF 01 02 C1 A1
+SET_DRAG_MODEL:  A5 12 01 01 11 95</code></pre>
+<h3 id="7-5-命令表">7.5 命令表</h3>
+<p>【已确认】命令码来自说明书 §4.3 / <code>BallisticCommand</code>：</p>
+<div class="table-wrap"><table><thead><tr><th>CMD</th><th>名称</th><th>方向</th><th>payload</th><th>成功响应</th><th>超时</th><th>备注</th></tr></thead><tbody><tr><td><code>0x01</code></td><td><code>SET_PARAMS</code></td><td>App → 设备</td><td>76B 参数包</td><td>回显 <code>0x01</code> / 错误 <code>0xFF</code></td><td>500ms</td><td>主流程写 <code>command</code></td></tr><tr><td><code>0x02</code></td><td><code>CALCULATE</code></td><td>App → 设备</td><td>空</td><td>回显 <code>0x02</code> / <code>BUSY</code></td><td>500ms</td><td>设备忙时 100ms 后重试</td></tr><tr><td><code>0x03</code></td><td><code>GET_RESULT</code></td><td>App → 设备</td><td>空</td><td><code>0x04</code> 就绪帧（44B）</td><td>1s</td><td>特殊配对</td></tr><tr><td><code>0x04</code></td><td><code>GET_VERSION</code></td><td>App → 设备</td><td>空</td><td><code>0x04</code> + UTF-8 版本串</td><td>500ms</td><td>与就绪帧同码，靠 CRC/长度区分</td></tr><tr><td><code>0x05</code></td><td><code>RESET</code></td><td>App → 设备</td><td>空</td><td>回显 <code>0x05</code></td><td>500ms</td><td>有副作用，不盲目重试</td></tr><tr><td><code>0x06</code></td><td><code>REQUEST_SENSORS</code></td><td>设备 → App</td><td>40B 传感器包</td><td>无</td><td>—</td><td>设备主动，走 unsolicited</td></tr><tr><td><code>0x10</code></td><td><code>GET_DRAG_MODEL_COUNT</code></td><td>App → 设备</td><td>空</td><td><code>0x10</code> + 1B 数量</td><td>500ms</td><td></td></tr><tr><td><code>0x11</code></td><td><code>GET_DRAG_MODEL_NAME</code></td><td>App → 设备</td><td>空</td><td><code>0x11</code> + UTF-8 名称</td><td>500ms</td><td></td></tr><tr><td><code>0x12</code></td><td><code>SET_DRAG_MODEL</code></td><td>App → 设备</td><td>1B 模型</td><td>回显 <code>0x12</code></td><td>500ms</td><td></td></tr><tr><td><code>0x13</code></td><td><code>GET_DRAG_MODEL</code></td><td>App → 设备</td><td>空</td><td><code>0x13</code> + 1B 模型</td><td>500ms</td><td></td></tr><tr><td><code>0xFF</code></td><td><code>ERROR</code></td><td>设备 → App</td><td>1B 状态</td><td>无</td><td>—</td><td>无回显命令码，配给在途请求</td></tr></tbody></table></div>
+<blockquote class="lede"><p>成功响应是否带状态字节、<code>RESET</code> 的具体行为，以协议 PDF 和固件为准。上表的“回显”只表示命令码配对规则，不替代字节级定义。</p></blockquote>
+<h3 id="7-6-参数包-76b">7.6 参数包（76B）</h3>
+<p><code>SET_PARAMS</code> 的 payload 是 76 字节：</p>
+<pre><code class="lang-text">18 × float32（小端） + 4 × uint8 = 72 + 4 = 76</code></pre>
+<p>字段顺序（严格按说明书，禁止重排）：</p>
+<div class="table-wrap"><table><thead><tr><th>组</th><th>字段</th><th>类型</th><th>单位（设备原生）</th></tr></thead><tbody><tr><td>弹头</td><td><code>bc</code></td><td>float32</td><td>—</td></tr><tr><td>弹头</td><td><code>muzzleVelocity</code></td><td>float32</td><td>m/s</td></tr><tr><td>弹头</td><td><code>weight</code></td><td>float32</td><td>g</td></tr><tr><td>弹头</td><td><code>diameter</code></td><td>float32</td><td>mm</td></tr><tr><td>弹头</td><td><code>twist</code></td><td>float32</td><td>in</td></tr><tr><td>枪/镜</td><td><code>sightHeight</code></td><td>float32</td><td>m</td></tr><tr><td>枪/镜</td><td><code>zeroRange</code></td><td>float32</td><td>m</td></tr><tr><td>环境</td><td><code>temperature</code></td><td>float32</td><td>°C</td></tr><tr><td>环境</td><td><code>pressure</code></td><td>float32</td><td>hPa</td></tr><tr><td>环境</td><td><code>humidity</code></td><td>float32</td><td>%</td></tr><tr><td>环境</td><td><code>altitude</code></td><td>float32</td><td>m</td></tr><tr><td>姿态</td><td><code>pitch</code></td><td>float32</td><td>°</td></tr><tr><td>姿态</td><td><code>yaw</code></td><td>float32</td><td>°</td></tr><tr><td>环境</td><td><code>latitude</code></td><td>float32</td><td>°</td></tr><tr><td>风/目标</td><td><code>windSpeed</code></td><td>float32</td><td>m/s</td></tr><tr><td>风/目标</td><td><code>windDirection</code></td><td>float32</td><td>°</td></tr><tr><td>姿态</td><td><code>roll</code></td><td>float32</td><td>°</td></tr><tr><td>风/目标</td><td><code>targetRange</code></td><td>float32</td><td>m</td></tr><tr><td>标志</td><td><code>dragModel</code></td><td>uint8</td><td>枚举</td></tr><tr><td>标志</td><td><code>coriolisEnabled</code></td><td>uint8</td><td>0/1</td></tr><tr><td>标志</td><td><code>spinDriftEnabled</code></td><td>uint8</td><td>0/1</td></tr><tr><td>标志</td><td><code>mode</code></td><td>uint8</td><td>枚举</td></tr></tbody></table></div>
+<p>关键规则：</p>
+<ul class="l2"><li><strong>全部小端</strong>。<code>Float(bitPattern:)</code> 读出来是主机字节序；编码时必须 <code>littleEndian</code>。</li><li><strong>全部 float32</strong>，不是 Double。用 Double 会多 4 字节/字段，设备解析错位。</li><li><strong>协议层不做单位换算</strong>。<code>BallisticParams</code> 保持设备原生单位；到 Domain 基准单位（MIL/yd/fps）的换算只在 <code>LocalizationKit</code> / 弹道引擎里做（架构 §2.2 #7）。</li><li><strong>字段顺序不能重排</strong>。偏移是协议的一部分；加字段/改顺序必须升版契约。</li><li><strong>越界提前拦截</strong>。<code>BallisticParams.outOfRangeFields()</code> 按说明书 §5.1 的区间校验，避免白跑一轮 <code>INVALID_PARAM</code>。</li></ul>
+<h3 id="7-7-结果包-44b">7.7 结果包（44B）</h3>
+<p><code>GET_RESULT</code> 的就绪帧 payload 是 44 字节 = 11 个 float32：</p>
+<div class="table-wrap"><table><thead><tr><th>字段</th><th>单位（设备原生）</th><th>含义</th></tr></thead><tbody><tr><td><code>windageMrad</code></td><td>mrad</td><td>风偏修正</td></tr><tr><td><code>dropMrad</code></td><td>mrad</td><td>高低修正</td></tr><tr><td><code>muzzleVelocityMPS</code></td><td>m/s</td><td>枪口初速</td></tr><tr><td><code>impactVelocityMPS</code></td><td>m/s</td><td>落点速度</td></tr><tr><td><code>flightTimeSeconds</code></td><td>s</td><td>飞行时间</td></tr><tr><td><code>muzzleEnergyJoules</code></td><td>J</td><td>枪口动能</td></tr><tr><td><code>impactEnergyJoules</code></td><td>J</td><td>落点动能</td></tr><tr><td><code>coriolisWindageMrad</code></td><td>mrad</td><td>科里奥利风偏分量</td></tr><tr><td><code>spinDriftMrad</code></td><td>mrad</td><td>自旋漂移</td></tr><tr><td><code>impactAngleMrad</code></td><td>mrad</td><td>落角</td></tr><tr><td><code>mach</code></td><td>Mach</td><td>马赫数</td></tr></tbody></table></div>
+<p>注意：</p>
+<ul class="l2"><li><strong>结果单位是 mrad/m/s/s/J/Mach</strong>，不是 UI 的 MIL/yd/fps；</li><li><strong>不要在这里换算</strong>；<code>BallisticReading</code> 保持原生单位；</li><li><strong><code>windageMrad</code>/<code>dropMrad</code> 是修正量</strong>，符号/方向由弹道引擎和 UI 解释；协议层不猜。</li></ul>
+<h3 id="7-8-传感器包-40b">7.8 传感器包（40B）</h3>
+<p>设备主动 <code>0x06</code> 请求传感器数据时，payload 是 40 字节 = 10 个 float32：</p>
+<div class="table-wrap"><table><thead><tr><th>字段</th><th>单位</th></tr></thead><tbody><tr><td><code>temperature</code></td><td>°C</td></tr><tr><td><code>pressure</code></td><td>hPa</td></tr><tr><td><code>humidity</code></td><td>%</td></tr><tr><td><code>altitude</code></td><td>m</td></tr><tr><td><code>pitch</code></td><td>°</td></tr><tr><td><code>yaw</code></td><td>°</td></tr><tr><td><code>roll</code></td><td>°</td></tr><tr><td><code>latitude</code></td><td>°</td></tr><tr><td><code>windSpeed</code></td><td>m/s</td></tr><tr><td><code>windDirection</code></td><td>°</td></tr></tbody></table></div>
+<p>设备主动帧没有对应请求，<code>CommandBus.deliver</code> 返回 <code>false</code>，<code>DeviceSession</code> 把它发给 <code>unsolicited()</code> 订阅者，<code>BallisticLink.sensorRequests()</code> 再翻译成业务事件。</p>
+<h3 id="7-9-状态码与错误帧">7.9 状态码与错误帧</h3>
+<p><code>BallisticStatus</code>：</p>
+<div class="table-wrap"><table><thead><tr><th>值</th><th>名称</th><th>含义</th><th>客户端处置</th></tr></thead><tbody><tr><td><code>0x00</code></td><td><code>ok</code></td><td>成功</td><td>继续</td></tr><tr><td><code>0x01</code></td><td><code>error</code></td><td>通用错误</td><td>展示/上报</td></tr><tr><td><code>0x02</code></td><td><code>busy</code></td><td>设备忙</td><td>等 100ms 重试（最多 3 次）</td></tr><tr><td><code>0x03</code></td><td><code>invalidCRC</code></td><td>CRC 错</td><td>重发；持续错查链路</td></tr><tr><td><code>0x04</code></td><td><code>resultReady</code></td><td>结果就绪</td><td>解析 44B</td></tr><tr><td><code>0x05</code></td><td><code>resultInvalid</code></td><td>结果无效</td><td>重新计算/检查参数</td></tr><tr><td><code>0x06</code></td><td><code>invalidParam</code></td><td>参数越界</td><td>客户端提前校验；展示字段</td></tr></tbody></table></div>
+<p>错误帧格式：</p>
+<pre><code class="lang-text">A5 FF 01 &lt;status&gt; CRC_L CRC_H</code></pre>
+<p>例：<code>BUSY</code></p>
+<pre><code class="lang-text">A5 FF 01 02 C1 A1</code></pre>
+<p>注意：</p>
+<ul class="l2"><li><strong>错误帧没有回显命令码</strong>。它只能配给“当前在途请求”，所以 <code>windowSize</code> 必须是 1。</li><li><strong>错误帧的 payload 是状态字节</strong>，不是文本。</li><li><strong>不要把所有 <code>0x01</code> 都当“未知错误”</strong>；结合命令和参数判断。</li></ul>
+<h3 id="7-10-响应配对规则">7.10 响应配对规则</h3>
+<p><code>BallisticFrameCodec.correlate</code> 的规则：</p>
+<ol><li><code>0xFF</code> 错误帧 → 配给当前在途请求；</li><li><code>frame.code == request.opcode</code> → 配给该请求；</li><li><code>request.opcode == 0x03</code> 且 <code>frame.code == 0x04</code> 且 payload 44B → 配给 <code>GET_RESULT</code>；</li><li>其它 → <code>.unsolicited</code>。</li></ol>
+<p>为什么必须这样：</p>
+<ul class="l2"><li>协议没有请求 ID；</li><li>成功响应靠回显命令码；</li><li>错误帧没有命令码；</li><li><code>GET_RESULT</code> 的响应码和请求码不同（0x03 → 0x04）。</li></ul>
+<p>所以：</p>
+<blockquote class="lede"><p><strong>窗口 = 1 不是性能选择，是协议约束。</strong> 固件没有请求 ID/序列号之前，调大窗口会导致错误帧/响应配错。架构 §5.3 明确“固件声明支持并发前恒为 1”。</p></blockquote>
+<h3 id="7-11-帧层四条不变量">7.11 帧层四条不变量</h3>
+<p>架构 §5.9 要求 <code>LinkFraming</code> 实现逐条覆盖：</p>
+<ol><li><strong><code>decode</code> 只能抛 <code>LinkProtocolError</code></strong>，任意畸形字节流不得崩溃；</li><li><strong>半包返回 <code>nil</code> 且不消费缓冲</strong>，由调用方继续累积；</li><li><strong><code>encode</code> / <code>decode</code> 往返一致</strong>；</li><li><strong>特殊帧型必须用校验值仲裁</strong>，不得按“看起来像”猜测。</li></ol>
+<p>这四条对应四类测试：</p>
+<div class="table-wrap"><table><thead><tr><th>不变量</th><th>测试</th></tr></thead><tbody><tr><td>只抛协议错误</td><td>fuzz：随机字节流，断言只出现 <code>LinkProtocolError</code></td></tr><tr><td>半包不消费</td><td>逐字节喂入，断言 <code>nil</code> 后缓冲不变</td></tr><tr><td>往返一致</td><td>随机 opcode/payload，encode→decode 相等</td></tr><tr><td>特殊帧仲裁</td><td>构造 48 字节的 <code>0x04</code> 普通帧/就绪帧，断言按 CRC 分流</td></tr></tbody></table></div>
+<h3 id="7-12-哪些是待确认的">7.12 哪些是待确认的</h3>
+<div class="table-wrap"><table><thead><tr><th>事项</th><th>状态</th><th>你不能做什么</th></tr></thead><tbody><tr><td>档案序列化（字段/字节/精度/设备容量）</td><td>§17#1 / <code>R-02</code> 待确认</td><td>不能把 76B 参数包当档案格式；不能发明 SAVE/LOAD 命令</td></tr><tr><td>OTA A/B、<code>abortImage</code>、任意 offset 续传、Ed25519</td><td>§17#2 / <code>R-06</code> 待确认</td><td>不能实现生产 OTA；只能做接口预留/模拟</td></tr><tr><td>设备 SN/芯片 ID 读取</td><td>§5.12 缺口</td><td>不能用 UUID 冒充 SN；不能发明读 ID 命令</td></tr><tr><td><code>SecureChannel</code></td><td>门控预留，当前未启用</td><td>不能假设链路已加密；不能把密钥写日志</td></tr><tr><td><code>params</code> 特征的具体用法</td><td>协议声明存在，主流程未用</td><td>不能随意写入；先确认固件语义</td></tr></tbody></table></div>
+<blockquote class="lede"><p>这张表是本文最重要的“刹车”。遇到待确认项，正确动作是：<strong>停下来，写清楚缺什么，找固件/架构确认</strong>，而不是“先写一版看看”。</p></blockquote>
+<h3 id="7-13-常见帧错误">7.13 常见帧错误</h3>
+<div class="table-wrap"><table><thead><tr><th>现象</th><th>原因</th><th>排查</th></tr></thead><tbody><tr><td><code>invalidSync</code></td><td>首字节不是 A5；半包/错位；把别的特征数据混进来</td><td>打印原始 hex；确认只从 result 特征读</td></tr><tr><td><code>truncatedFrame</code></td><td>LEN 太大/缓冲不足；分片没拼完</td><td>检查 <code>LEN</code> 与实际字节数；不要提前清缓冲</td></tr><tr><td><code>checksumMismatch</code></td><td>CRC 范围错；字节序错；数据损坏</td><td>用黄金向量对 CRC；确认 <code>CMD..DATA</code></td></tr><tr><td><code>frameTooLong</code></td><td>LEN 异常/恶意数据</td><td>限制最大 payload；清缓冲/重同步</td></tr><tr><td>结果解析成乱码</td><td>把 ready 帧当普通帧；float 字节序错</td><td>检查 48B/0x04/CRC；检查小端</td></tr><tr><td>命令一直超时</td><td>写错通道；设备未授权；响应码没配对</td><td>看写入特征、原始 hex、<code>correlate</code></td></tr><tr><td>粘包只处理第一帧</td><td>没循环 decode</td><td><code>while</code> 直到 <code>nil</code></td></tr><tr><td><code>GET_VERSION</code> 被当成就绪帧</td><td>0x04 歧义；CRC/长度没仲裁</td><td>按 §7.3 顺序校验</td></tr></tbody></table></div>
+<details class="quiz"><summary>7.14 手工解码练习</summary>
+<p>给定：</p>
+<pre><code class="lang-text">A5 FF 01 02 C1 A1</code></pre>
+<ol><li>SYNC 是多少？</li><li>CMD 是多少？它是什么帧？</li><li>LEN 是多少？</li><li>payload 是什么？代表什么状态？</li><li>CRC 范围是什么？算出来是多少？</li><li>这条帧应该配给谁？</li></ol>
+<p>参考答案：</p>
+<ol><li><code>0xA5</code>；</li><li><code>0xFF</code>，错误帧；</li><li><code>0x01</code>；</li><li><code>0x02</code>，<code>BUSY</code>；</li><li><code>FF 01 02</code>，CRC <code>0xA1C1</code>，线上 <code>C1 A1</code>；</li><li>当前在途请求（窗口 1）。</li></ol>
+<hr>
+</details>
+</section>
+
+    <section class="chapter" id="ch-8" aria-labelledby="ch-8-h">
+<h2 id="ch-8-h">08 · 指令总线：并发、超时、重试、幂等</h2>
+<h3 id="8-1-为什么需要-commandbus">8.1 为什么需要 CommandBus</h3>
+<p>如果没有总线，每个按钮都直接写 BLE：</p>
+<pre><code class="lang-swift">// 反例：不要这样
+Task {
+    let frame = try await session.execute(...)
+    // ...
+}</code></pre>
+<p>问题：</p>
+<ul class="l2"><li><strong>并发写</strong>：用户连续点“解算”和“设置”，两个写同时进行，响应交错；</li><li><strong>响应配错</strong>：协议没有请求 ID，错误帧不知道属于谁；</li><li><strong>超时/重试散落</strong>：每个调用点各写一套，行为不一致；</li><li><strong>重复写</strong>：超时后重试，设备可能已经执行过；</li><li><strong>无法取消/关闭</strong>：页面退出后 Task 还在跑，continuation 悬挂。</li></ul>
+<p><code>CommandBus</code> 把这些统一成一条“单窗口、优先级、可重试、可幂等”的队列。</p>
+<h3 id="8-2-六不变量">8.2 六不变量</h3>
+<p>架构 §5.3 冻结：</p>
+<div class="table-wrap"><table><thead><tr><th>#</th><th>不变量</th><th>含义</th><th>测试点</th></tr></thead><tbody><tr><td>1</td><td>continuation 恰好 resume 一次</td><td>成功/失败/超时/关闭都只 resume 一次</td><td>计数 waiter 恢复次数</td></tr><tr><td>2</td><td>严格优先级，同级 FIFO</td><td>critical &gt; high &gt; normal &gt; low &gt; bulk</td><td>入队顺序/出队顺序</td></tr><tr><td>3</td><td>在途数 ≤ <code>windowSize</code></td><td>默认 1</td><td><code>inFlightCount()</code></td></tr><tr><td>4</td><td>超时必定移出 <code>inFlight</code></td><td>无僵尸等待</td><td>超时后 <code>inFlightCount()==0</code></td></tr><tr><td>5</td><td><code>shutdown()</code> 后所有等待者收到 <code>busShutdown</code></td><td>无 continuation 泄漏</td><td>队列/在途全部 resume</td></tr><tr><td>6</td><td>相同 <code>idempotencyKey</code> 并发只写一次</td><td>共享一次物理写入</td><td>两个 waiter 同一结果</td></tr></tbody></table></div>
+<p>这六条不是“建议”，是单测逐条覆盖的契约。改 <code>CommandBus</code> 必须同时改 <code>CommandBusTests</code>。</p>
+<h3 id="8-3-内部结构">8.3 内部结构</h3>
+<pre><code class="lang-text">submit(request)
+  → enqueue
+      ├─ 相同 idempotencyKey 在途/排队？→ 追加 waiter，不新建
+      └─ 新建 Entry，入 queue
+  → pump
+      ├─ inFlight.count &lt; windowSize?
+      ├─ dequeue（优先级最高，同级 FIFO）
+      ├─ inFlight[id] = entry
+      ├─ 启动 timeoutTask
+      └─ 异步 performWrite</code></pre>
+<p>关键数据结构：</p>
+<div class="table-wrap"><table><thead><tr><th>结构</th><th>作用</th></tr></thead><tbody><tr><td><code>queue: [Entry]</code></td><td>等待出队的请求</td></tr><tr><td><code>inFlight: [UUID: Entry]</code></td><td>已发出、等响应的请求</td></tr><tr><td><code>keyIndex: [String: UUID]</code></td><td>幂等键 → 请求 ID</td></tr><tr><td><code>timeoutTasks: [UUID: Task]</code></td><td>每请求超时</td></tr><tr><td><code>retryTasks: [UUID: Task]</code></td><td>退避后重排队</td></tr></tbody></table></div>
+<h3 id="8-4-优先级">8.4 优先级</h3>
+<p><code>LinkPriority</code>：</p>
+<div class="table-wrap"><table><thead><tr><th>优先级</th><th>值</th><th>建议用途</th><th>注意</th></tr></thead><tbody><tr><td><code>critical</code></td><td>4</td><td>中止 OTA、紧急断开、关键错误处理</td><td>尽量少用，避免饿死其它请求</td></tr><tr><td><code>high</code></td><td>3</td><td>用户触发的解算、连接后的首命令</td><td>高频时注意低优先级饥饿</td></tr><tr><td><code>normal</code></td><td>2</td><td>设置、版本、常规读写</td><td>默认</td></tr><tr><td><code>low</code></td><td>1</td><td>后台同步、非关键诊断</td><td>可被高优先级推迟</td></tr><tr><td><code>bulk</code></td><td>0</td><td>历史同步、批量数据</td><td>必须可取消/分页</td></tr></tbody></table></div>
+<p><code>dequeue</code> 用 <code>&gt;</code> 比较，所以同级保持 FIFO；高优先级插队。持续的高优先级请求会让 <code>bulk</code> 饿死，因此批量任务要分页、可取消，并在 UI 上显示进度。</p>
+<h3 id="8-5-超时-重试-退避">8.5 超时、重试、退避</h3>
+<p>默认：</p>
+<div class="table-wrap"><table><thead><tr><th>参数</th><th>值</th><th>说明</th></tr></thead><tbody><tr><td><code>timeout</code></td><td><code>LinkRequest</code> 初始值 500ms；架构 §5.3 的默认口径是 3s</td><td>当前 <code>BallisticLink</code> 全部显式传 500ms/1s；不要依赖默认值</td></tr><tr><td><code>maxAttempts</code></td><td>3</td><td>含首次</td></tr><tr><td><code>backoff</code></td><td>400ms</td><td>第 1 次失败后 400ms，第 2 次 800ms</td></tr><tr><td>可重试</td><td>timeout / transientDisconnect / crcMismatch / busy</td><td><code>busy</code> 目前没有抛出点；其它不重试</td></tr></tbody></table></div>
+<p>插件覆盖：</p>
+<div class="table-wrap"><table><thead><tr><th>命令</th><th>超时</th><th>重试</th></tr></thead><tbody><tr><td><code>SET_PARAMS</code></td><td>500ms</td><td>3 次，400ms 退避</td></tr><tr><td><code>CALCULATE</code></td><td>500ms</td><td>3 次；<code>BUSY</code> 另按 100ms 重试</td></tr><tr><td><code>GET_RESULT</code></td><td>1s</td><td>3 次</td></tr><tr><td>其它</td><td>500ms</td><td>3 次</td></tr></tbody></table></div>
+<p>注意：</p>
+<ul class="l2"><li><strong>超时从“出队/在途”开始算，不是从 <code>submit</code> 开始</strong>。排队很久不会触发超时；UI 需要自己的等待提示。</li><li><strong>重试是“重新排队”</strong>，可能被更高优先级插队；不是“立即重发”。</li><li><strong><code>BUSY</code> 有两层</strong>：链路层 <code>BLELinkError.busy</code> 在 <code>RetryPolicy</code> 里被标为可重试，但<strong>当前没有抛出点</strong>（预留给未来的传输层/固件流控）；设备业务 <code>BallisticStatus.busy</code> 由 <code>BallisticLink.calculate</code> 用 100ms 重试（首次 + 最多 3 次）。不要混为一谈。</li><li><strong>重试次数含首次</strong>：<code>maxAttempts=3</code> 表示最多 3 次物理写入，不是“首次 + 3 次”。</li><li><strong>架构默认值与代码初始值可能不同</strong>：架构 §5.3 写 <code>timeout 3s</code>，而 <code>LinkRequest</code> 的初始化默认值是 500ms。当前插件全部显式传值，所以主链路不受影响；新增命令时请显式指定，不要依赖默认值。</li></ul>
+<h3 id="8-6-幂等">8.6 幂等</h3>
+<p><code>idempotencyKey</code> 的语义：</p>
+<blockquote class="lede"><p>相同 key 的并发提交，只产生一次物理写入；所有等待者共享同一个结果。</p></blockquote>
+<p>适合：</p>
+<ul class="l2"><li>读操作（版本、结果、模型）；</li><li>“设置成某个值”的写操作（SET_PARAMS、SET_DRAG_MODEL）；</li><li>档案字段写回（同一字段同一版本）。</li></ul>
+<p>不适合：</p>
+<ul class="l2"><li><code>RESET</code>（每次调用都可能有副作用）；</li><li>需要“每次都执行”的动作；</li><li>不同 payload 但共用 key 的请求。</li></ul>
+<blockquote class="lede"><p><strong>代码注意</strong>：<code>BallisticLink</code> 目前把 <code>SET_PARAMS</code> 的 key 写成常量 <code>"setParams"</code>。在“同一时刻只允许一个参数写”的串行场景没问题；一旦允许不同档案/不同参数并发写回，必须把 <code>profileID/field/version/payload hash</code> 纳入 key，否则不同请求会被误合并。架构 §7 的写回 key 是 <code>profile:\(id):\(field):\(ver)</code>，以此为准。</p></blockquote>
+<h3 id="8-7-响应配对">8.7 响应配对</h3>
+<p><code>CommandBus.deliver</code>：</p>
+<pre><code class="lang-swift">for (id, entry) in inFlight {
+    if case let .response(requestID) = framing.correlate(frame, to: entry.request),
+       requestID == id {
+        finish(id: id, result: .success(frame))
+        return true
+    }
+}
+return false</code></pre>
+<p>因为 <code>windowSize=1</code>，<code>inFlight</code> 最多一个元素，配对没有歧义。如果未来调大窗口：</p>
+<ul class="l2"><li>必须有请求 ID/序列号；</li><li>错误帧必须能指明请求；</li><li>否则 <code>0xFF</code> 只能配给“第一个”，必然错。</li></ul>
+<h3 id="8-8-关闭与取消">8.8 关闭与取消</h3>
+<p><code>shutdown()</code>：</p>
+<ol><li>标记 <code>isShutdown</code>；</li><li>取消所有 timeout/retry task；</li><li>把 <code>inFlight + queue</code> 全部取出；</li><li>每个 waiter resume <code>.shutdown</code>；</li><li>清空索引。</li></ol>
+<p><code>DeviceSession.close()</code>：</p>
+<ol><li>取消 consumer task；</li><li><code>bus.shutdown()</code>；</li><li><code>gateway.disconnect()</code>；</li><li>finish 所有 unsolicited 订阅；</li><li>清空接收缓冲。</li></ol>
+<p>注意：</p>
+<ul class="l2"><li><strong>每个 continuation 恰好 resume 一次</strong>。关闭时漏掉一个，UI 就永久转圈。</li><li><strong>当前 <code>CommandBus</code> 没有公开的 <code>cancel(id:)</code></strong>。<code>BLELinkError.cancelled</code> 存在，但未用于单请求取消。UI 取消时应停止等待并忽略迟到结果；如果要真正取消，必须新增 API，并覆盖六不变量（从 queue/inFlight 移除、resume <code>.cancelled</code>、清 keyIndex）。</li><li><strong>不要 <code>Task.detached</code> 绕过 actor</strong>。所有状态变更走 actor 方法。</li></ul>
+<h3 id="8-9-一次-solve-的完整时间线">8.9 一次 <code>solve</code> 的完整时间线</h3>
+<p class="mermaid-hint">以下为原文 Mermaid 源码（保留原样，便于复制到支持 Mermaid 的环境渲染）</p><pre><code class="lang-mermaid">sequenceDiagram
+    participant UI
+    participant Link as BallisticLink
+    participant Bus as CommandBus
+    participant Dev as nRF52832
+
+    UI-&gt;&gt;Link: solve(params)
+    Link-&gt;&gt;Bus: SET_PARAMS（500ms）
+    Bus-&gt;&gt;Dev: A5 01 4C ...
+    Dev--&gt;&gt;Bus: 0x01 OK
+    Link-&gt;&gt;Bus: CALCULATE（500ms）
+    Bus-&gt;&gt;Dev: A5 02 00 ...
+    alt 设备忙
+        Dev--&gt;&gt;Bus: 0xFF 02 BUSY
+        Note over Link: 等 100ms，最多 3 次
+        Link-&gt;&gt;Bus: CALCULATE 重试
+    end
+    Dev--&gt;&gt;Bus: 0x02 OK
+    Note over Link: 等 250ms（设备计算）
+    Link-&gt;&gt;Bus: GET_RESULT（1s）
+    Bus-&gt;&gt;Dev: A5 03 00 ...
+    Dev--&gt;&gt;Bus: A5 04 + 44B
+    Bus--&gt;&gt;Link: ready frame
+    Link--&gt;&gt;UI: BallisticReading</code></pre>
+<p>下面是按固定超时/退避算出的<strong>重试预算</strong>，不是严格上限：重试会重新排队，可能被更高优先级请求推迟；系统调度、连接事件也会拉长实际耗时。</p>
+<div class="table-wrap"><table><thead><tr><th>阶段</th><th>计算</th><th>约</th></tr></thead><tbody><tr><td><code>SET_PARAMS</code></td><td>3 × 500ms + 400ms + 800ms</td><td>2.7s</td></tr><tr><td><code>CALCULATE</code>（BUSY 都快返回）</td><td>4 次尝试 + 3 × 100ms</td><td>0.3s</td></tr><tr><td><code>CALCULATE</code>（前 3 次 BUSY 接近超时，第 4 次再走 CommandBus 超时重试）</td><td>3 × 500ms + 3 × 100ms + (3 × 500ms + 400ms + 800ms)</td><td>4.5s</td></tr><tr><td><code>GET_RESULT</code></td><td>3 × 1s + 400ms + 800ms</td><td>4.2s</td></tr><tr><td>计算等待</td><td>固定 <code>calculationDelay</code></td><td>0.25s</td></tr><tr><td>合计（按 <code>CALCULATE</code> 4.5s 算）</td><td></td><td>~11.65s</td></tr></tbody></table></div>
+<p>为什么不能简单写成“每条命令 3 次”：</p>
+<ul class="l2"><li><code>calculate(maxBusyRetries: 3)</code> 是<strong>首次 + 最多 3 次 BUSY 重试</strong>，即最多 4 次 <code>CALCULATE</code>；</li><li>BUSY 是设备已经返回的业务状态，CommandBus 不会因为 BUSY 再重试；只有<strong>超时</strong>才会走 CommandBus 的 3 次尝试；</li><li>一旦某次 <code>CALCULATE</code> 超时并耗尽 CommandBus 重试，抛出的是 <code>.link(...)</code>，不匹配外层 <code>catch .device(.busy)</code>，BUSY 循环会终止——所以不能把“4 次外层 × 3 次内层”直接相乘；</li><li>但重试是重新排队，前面若有高优先级请求，等待时间没有严格上限。</li></ul>
+<p>正常路径通常 &lt;1.5s；UI 不能只给 1s spinner，要有阶段提示/取消入口。</p>
+<h3 id="8-10-反模式">8.10 反模式</h3>
+<div class="table-wrap"><table><thead><tr><th>反模式</th><th>问题</th><th>正确做法</th></tr></thead><tbody><tr><td>每个按钮 <code>Task { write }</code></td><td>并发写、响应配错</td><td>走 <code>DeviceSession.execute</code></td></tr><tr><td>用 <code>sleep</code> 等响应</td><td>不可取消、时序脆弱</td><td>用 continuation + 超时</td></tr><tr><td>超时后无限重试</td><td>设备/链路雪崩</td><td>有上限、可取消</td></tr><tr><td>重试非幂等命令</td><td>重复 RESET/副作用</td><td>只重试幂等/可安全重放</td></tr><tr><td>忽略 <code>shutdown</code></td><td>continuation 泄漏</td><td><code>close</code> 时统一 resume</td></tr><tr><td>在 View 里拼帧</td><td>无法测试、字节错误</td><td>放 <code>BallisticLinkKit</code></td></tr><tr><td>把 <code>BUSY</code> 当致命错误</td><td>用户看到无意义失败</td><td>按协议等待重试</td></tr></tbody></table></div>
+<h3 id="8-11-测试清单">8.11 测试清单</h3>
+<p><code>CommandBusTests</code> 至少覆盖：</p>
+<ol><li>成功响应 resume 一次；</li><li>超时 resume 一次，<code>inFlight</code> 清空；</li><li>重试后成功；</li><li>重试耗尽 → <code>retryExhausted</code>；</li><li>优先级出队顺序；</li><li>同优先级 FIFO；</li><li><code>windowSize=1</code> 时串行；</li><li>相同 key 并发只写一次；</li><li><code>shutdown</code> 后所有 waiter 收到 <code>busShutdown</code>；</li><li>关闭后新提交立即失败；</li><li>响应配对（回显/0xFF/0x04）；</li><li>非法/未知帧进入 unsolicited。</li></ol>
+<p>用 <code>TestClock</code> 控制时间，<strong>不要真实 sleep</strong>（Swift 规范 §14）。</p>
+<hr>
+</section>
+
+    <section class="chapter" id="ch-9" aria-labelledby="ch-9-h">
+<h2 id="ch-9-h">09 · 连接管理：断连、重连、前后台</h2>
+<h3 id="9-1-重连不是-再-connect-一次">9.1 重连不是“再 connect 一次”</h3>
+<p>断连后直接 <code>connect</code> 通常会失败或造成状态错乱，因为：</p>
+<ul class="l2"><li>设备可能还在广播停止状态；</li><li>系统可能还在清理上一条链路；</li><li>用户可能已经切到别的设备；</li><li>蓝牙可能已关闭；</li><li>设备可能被其他手机占用。</li></ul>
+<p>HLQLink 的重连是一个<strong>有状态、有退避、有上限</strong>的调度：</p>
+<pre><code class="lang-text">链路丢失
+  → disconnected(reason)
+  → 判断 shouldRetry(reason)
+  → queuedForReconnect(attempt, nextRetryAt)
+  → 退避到期
+  → connecting
+  → 成功 ready / 失败再排
+  → 超过上限 failed</code></pre>
+<h3 id="9-2-冻结参数">9.2 冻结参数</h3>
+<p>架构 §5.6 / <code>ReconnectPolicy</code>：</p>
+<div class="table-wrap"><table><thead><tr><th>参数</th><th>值</th></tr></thead><tbody><tr><td>base</td><td>500ms</td></tr><tr><td>倍增</td><td>×2</td></tr><tr><td>上限</td><td>30s</td></tr><tr><td>jitter</td><td>±25%</td></tr><tr><td>前台最多</td><td>8 次</td></tr><tr><td>后台最多</td><td>2 次</td></tr><tr><td>不重试</td><td>用户主动断开、永久错误（绑定冲突/固件不支持）、系统重置</td></tr></tbody></table></div>
+<p>第 n 次等待（未加 jitter）：</p>
+<div class="table-wrap"><table><thead><tr><th>次数</th><th>等待</th></tr></thead><tbody><tr><td>1</td><td>500ms</td></tr><tr><td>2</td><td>1s</td></tr><tr><td>3</td><td>2s</td></tr><tr><td>4</td><td>4s</td></tr><tr><td>5</td><td>8s</td></tr><tr><td>6</td><td>16s</td></tr><tr><td>7</td><td>30s（封顶）</td></tr><tr><td>8</td><td>30s（封顶）</td></tr></tbody></table></div>
+<p>jitter 的作用是避免多台设备/多个 App 同时重连造成“惊群”。测试时用固定 <code>randomUnit</code>，不要依赖随机。</p>
+<h3 id="9-3-重连与-ui">9.3 重连与 UI</h3>
+<div class="table-wrap"><table><thead><tr><th>状态</th><th>UI</th><th>用户可做什么</th></tr></thead><tbody><tr><td><code>.disconnected(reason: .userInitiated)</code></td><td>“已断开”</td><td>重新连接</td></tr><tr><td><code>.disconnected(reason: .linkLost)</code></td><td>“连接丢失”</td><td>等待自动重连/手动重连</td></tr><tr><td><code>.queuedForReconnect(attempt:nextRetryAt:)</code></td><td>“正在重连（第 n 次）”</td><td>取消/停止重连</td></tr><tr><td><code>.failed(.timeout(stage: .connect))</code></td><td>“重连失败”</td><td>重新扫描/连接</td></tr><tr><td><code>.failed(.transport(.unavailable(.poweredOff)))</code></td><td>“蓝牙已关闭”</td><td>打开蓝牙</td></tr><tr><td><code>.failed(.transport(.unavailable(.unauthorized)))</code></td><td>“未授权蓝牙”</td><td>去设置</td></tr></tbody></table></div>
+<p>原则：</p>
+<ul class="l2"><li><strong>不要静默重连</strong>。用户要知道设备状态在第一现场。</li><li><strong>不要无限重连</strong>。8 次/2 次是上限；超过就进入 <code>failed</code>，给用户手动入口。</li><li><strong>不要用 toast 替代状态</strong>。重连是一个持续状态，不是一次性事件。</li><li><strong>不要把所有断连都自动重连</strong>。用户主动断开、绑定冲突、固件不支持，重连只会骚扰。</li></ul>
+<h3 id="9-4-后台执行与-state-restoration">9.4 后台执行与 State Restoration</h3>
+<p>iOS 的后台 BLE 不是“后台常驻线程”，而是“系统在特定事件上唤醒 App”：</p>
+<div class="table-wrap"><table><thead><tr><th>能力</th><th>前台</th><th>后台（<code>bluetooth-central</code>）</th></tr></thead><tbody><tr><td>扫描</td><td>可以，受项目 60s 上限</td><td>必须带 Service UUID，系统节流</td></tr><tr><td>连接/读写</td><td>可以</td><td>可以，但受系统调度</td></tr><tr><td>接收通知</td><td>可以</td><td>可以唤醒 App</td></tr><tr><td>任意定时器</td><td>可以（但不推荐）</td><td>不可靠；App 可能被挂起</td></tr><tr><td>持续高频扫描</td><td>可以（耗电）</td><td>不可以</td></tr><tr><td>State Restoration</td><td>—</td><td>系统可交还连接</td></tr></tbody></table></div>
+<p>关键实践：</p>
+<ul class="l2"><li><strong>在 App 启动早期创建 <code>CBCentralManager</code></strong>，并带 <code>RestoreIdentifierKey</code>；</li><li><strong>先订阅事件，再 <code>start()</code></strong>；</li><li><strong>恢复后重新 discover + setNotify</strong>；</li><li><strong>连接意图持久化</strong>（<code>DeviceLinkIntent</code>）；</li><li><strong>页面不可见立即停扫</strong>；</li><li><strong><code>scenePhase</code> 变化时调用 <code>CentralGateway.setForeground(_:)</code></strong>，让重连次数在前台/后台之间切换。</li></ul>
+<blockquote class="lede"><p><strong>当前缺口（2026-12-02 核对）</strong>：<code>CentralGateway.setForeground(_:)</code> 已有 API，但 <code>AppContainer</code> / <code>HLQLinkApp</code> 里<strong>没有接 <code>scenePhase</code></strong>，全仓库也没有调用点。也就是说，后台仍按前台 8 次重连的上限执行，违背架构参数。接线时应在 <code>HLQLinkApp</code> 的 <code>WindowGroup</code> 上监听 <code>@Environment(\.scenePhase)</code>：<code>.active</code> → <code>setForeground(true)</code>，<code>.background</code> → <code>setForeground(false)</code>，并把这项加入 F-04 验收。</p></blockquote>
+<p><strong>系统恢复 vs 用户强制退出</strong>：</p>
+<div class="table-wrap"><table><thead><tr><th>场景</th><th>是否恢复</th></tr></thead><tbody><tr><td>App 被系统因内存回收</td><td>可能恢复（有 RestoreIdentifier）</td></tr><tr><td>App 被用户从多任务上滑杀死</td><td>不恢复</td></tr><tr><td>设备重启/蓝牙栈重置</td><td>不保证；走冷启动意图</td></tr><tr><td>用户主动断开</td><td>清除意图，不恢复</td></tr></tbody></table></div>
+<h3 id="9-5-单连接与切换设备">9.5 单连接与切换设备</h3>
+<p>HLQLink 的模型是“当前设备”单台：</p>
+<ul class="l2"><li>同一时间只有一个 <code>.ready</code>；</li><li>切换设备 = 断开当前 + 连接新设备；</li><li><code>DeviceLinkIntent</code> 只自动恢复最近一台；</li><li>其它已知设备保留记录，但不自动连接。</li></ul>
+<p>为什么不做多连接：</p>
+<ul class="l2"><li>响应配对没有请求 ID，多连接会放大配错风险；</li><li>UI 只有一个“当前设备”概念；</li><li>重连/电源/状态机复杂度会成倍增加；</li><li>产品核心闭环只需要一台测距仪。</li></ul>
+<p>未来要多连接，必须重新设计：</p>
+<ul class="l2"><li>每台设备独立的 <code>CommandBus</code>/<code>DeviceSession</code>；</li><li>跨设备优先级/带宽；</li><li>响应配对（每台独立链路，问题不大，但 UI 状态要分组）；</li><li>电源/重连策略；</li><li>不能简单把 <code>windowSize</code> 调大。</li></ul>
+<h3 id="9-6-设备被其他手机连接">9.6 “设备被其他手机连接”</h3>
+<p>BLE 外设通常只允许一个 Central 连接（或有限数量）。当设备已被其他手机连接：</p>
+<ul class="l2"><li>它可能停止广播，扫描不到；</li><li>或连接后被拒绝/立即断开；</li><li>或表现为 <code>remoteRequested</code> / <code>linkLost</code>。</li></ul>
+<p>产品规则（架构 §5.6）：</p>
+<blockquote class="lede"><p>提示“设备可能被其他手机连接”，<strong>不做自动重试</strong>。</p></blockquote>
+<p>实现上不能只看 <code>DisconnectionReason</code>：</p>
+<ul class="l2"><li><code>remoteRequested</code> 可能是设备主动断开（例如固件复位），也可能是被其他手机占用；</li><li>需要结合设备指示灯/用户提示/扫描结果判断；</li><li>一旦识别为“被占用”，停止自动重连，避免骚扰。</li></ul>
+<h3 id="9-7-重连测试矩阵">9.7 重连测试矩阵</h3>
+<div class="table-wrap"><table><thead><tr><th>场景</th><th>注入方式</th><th>断言</th></tr></thead><tbody><tr><td>首次重连成功</td><td>Mock 第一次 connect 失败，第二次成功</td><td>状态经过 queued → connecting → ready</td></tr><tr><td>8 次失败</td><td>Mock 一直失败</td><td>第 8 次后 <code>.failed</code>，不再重试</td></tr><tr><td>后台 2 次</td><td><code>setForeground(false)</code></td><td>第 2 次后 <code>.failed</code></td></tr><tr><td>用户断开</td><td><code>disconnect()</code></td><td>不重连，意图清除</td></tr><tr><td>永久错误</td><td><code>.unrecoverable</code></td><td>不重连</td></tr><tr><td>蓝牙关闭</td><td><code>.availabilityChanged(.poweredOff)</code></td><td>状态断开；<strong>当前不会在电源恢复后自动重连</strong>（见 §5.2 缺口）</td></tr><tr><td>蓝牙恢复</td><td><code>.availabilityChanged(.poweredOn)</code></td><td>期望按意图恢复；当前实现只有在 <code>pendingRestoreIntent</code> 非空时才恢复，成功连接后通常为空，需上层重新发起</td></tr><tr><td>抖动确定性</td><td>固定 <code>randomUnit</code></td><td>等待时间符合公式</td></tr><tr><td>重连期间新连接</td><td>用户选另一台</td><td>旧重连取消，新连接开始</td></tr><tr><td>恢复事件</td><td><code>.restored</code></td><td>不重复 connect，重新 discover/subscribe</td></tr></tbody></table></div>
+<p>用 <code>TestClock</code> 推进时间，不要 <code>sleep(30)</code>（当前 BLEKit 尚未接入 Clock，见 §15.4 的代码核对）。</p>
+<h3 id="9-8-重连-runbook">9.8 重连 Runbook</h3>
+<p><strong>症状：完全连不上</strong></p>
+<ol><li>看 <code>BLEAvailability</code>：不是 <code>.poweredOn</code> 就先解决电源/权限。</li><li>看扫描：设备是否在广播？是否被其他手机连接？</li><li>看 RSSI：是否低于 -90？靠近。</li><li>看 <code>connect</code> 错误：超时/拒绝/未知。</li><li>看设备是否复位/死机：断电重启。</li><li>仍失败：抓 <code>CoreBluetooth</code> 日志 + 设备日志，找固件。</li></ol>
+<p><strong>症状：连上几秒就断</strong></p>
+<ol><li>看 <code>DisconnectionReason</code>：<code>supervisionTimeout</code> / <code>remoteRequested</code> / <code>linkLost</code>。</li><li>看 RSSI 和距离：是否边缘。</li><li>看设备是否复位：版本/启动日志。</li><li>看是否被其他手机抢连。</li><li>看固件是否在连接后主动断开（例如低电量/授权失败）。</li></ol>
+<p><strong>症状：重连循环</strong></p>
+<ol><li>看是否 <code>unrecoverable</code> 被误判为可重试。</li><li>看设备是否已被其他手机连接。</li><li>看绑定/授权是否冲突。</li><li>看重连次数是否超过上限仍继续（状态机 bug）。</li><li>停止自动重试，给用户手动入口。</li></ol>
+<p><strong>症状：后台不重连</strong></p>
+<ol><li><code>UIBackgroundModes</code> 是否有 <code>bluetooth-central</code>。</li><li><code>CBCentralManager</code> 是否带 <code>RestoreIdentifierKey</code>，是否启动早期创建。</li><li>是否先订阅再 <code>start</code>。</li><li>是否被用户强制退出。</li><li>是否 <code>setForeground(false)</code> 后只允许 2 次。</li><li>系统是否因为省电/低电量限制后台。</li></ol>
+<hr>
+</section>
+
+    <section class="chapter" id="ch-10" aria-labelledby="ch-10-h">
+<h2 id="ch-10-h">10 · 安全与配对：系统配对 vs 应用层绑定</h2>
+<h3 id="10-1-ble-的安全能力">10.1 BLE 的安全能力</h3>
+<p>BLE 提供：</p>
+<ul class="l2"><li><strong>配对（pairing）</strong>：建立密钥；</li><li><strong>绑定（bonding）</strong>：保存密钥，下次免配对；</li><li><strong>加密（encryption）</strong>：链路加密；</li><li><strong>MITM 保护</strong>：防止中间人（取决于配对方式）；</li><li><strong>LE Secure Connections</strong>：更现代的配对算法。</li></ul>
+<p>配对方式：</p>
+<div class="table-wrap"><table><thead><tr><th>方式</th><th>安全性</th><th>体验</th></tr></thead><tbody><tr><td>Just Works</td><td>低（无 MITM）</td><td>无感</td></tr><tr><td>Passkey</td><td>中</td><td>输入 6 位数字</td></tr><tr><td>Numeric Comparison</td><td>中高</td><td>双方确认数字</td></tr><tr><td>Out of Band (OOB)</td><td>高</td><td>NFC/二维码等</td></tr></tbody></table></div>
+<p>BLE 的安全等级通常用“模式/级别”描述（Mode 1 Level 1–4）。级别越高，要求加密/认证越强。具体设备支持哪一级，要看固件和 GATT 特征的权限。</p>
+<h3 id="10-2-ios-的限制">10.2 iOS 的限制</h3>
+<ul class="l2"><li><strong>App 不能主动发起配对</strong>。配对通常由访问受保护特征触发，系统弹窗。</li><li><strong>App 不能主动删除绑定</strong>。没有公开 API；用户要在系统设置里“忽略此设备”。</li><li><strong>App 不能查询绑定状态</strong>。只能通过访问是否成功间接判断。</li><li><strong>App 不能指定配对方式</strong>。由系统和设备协商。</li><li><strong>App 不能保证链路一定加密</strong>。除非特征要求加密/认证，否则可能是明文。</li></ul>
+<p>所以产品上不能做“点一下配对”的自定义流程；只能：</p>
+<ol><li>引导用户连接；</li><li>首次访问受保护特征时，系统弹配对；</li><li>应用层再做自己的绑定/授权（例如 SN 绑定）。</li></ol>
+<h3 id="10-3-系统配对-vs-应用层绑定">10.3 系统配对 vs 应用层绑定</h3>
+<div class="table-wrap"><table><thead><tr><th>维度</th><th>系统配对/绑定</th><th>应用层 SN 绑定</th></tr></thead><tbody><tr><td>目的</td><td>链路加密/防中间人</td><td>识别“这台设备属于这个账号/档案”</td></tr><tr><td>触发</td><td>访问受保护特征</td><td>配对页/设备设置</td></tr><tr><td>存储</td><td>系统蓝牙栈</td><td>App（Keychain/SwiftData/服务端）</td></tr><tr><td>能否跨手机</td><td>通常不</td><td>可以（如果 SN 稳定）</td></tr><tr><td>当前状态</td><td>取决于固件特征权限</td><td>设备 SN 读取命令缺失，<code>unresolved</code></td></tr></tbody></table></div>
+<p>HLQLink 的产品流程是“设备配对页”，但它本质上是<strong>应用层绑定</strong>，不是系统配对：</p>
+<ul class="l2"><li>扫描 → 选择设备 → 连接 → 读版本/能力 → 绑定（未来用 SN）；</li><li>系统配对弹窗可能在中途出现，但 App 不能控制；</li><li>不能把 <code>CBPeripheral.identifier</code> 当 SN 上传；</li><li>当前 SN 读取缺口（§5.12）导致绑定只能是“本机临时绑定”。</li></ul>
+<h3 id="10-4-securechannel-设计-预留">10.4 SecureChannel 设计（预留）</h3>
+<p>架构 §13：</p>
+<ul class="l2"><li>X25519 ECDH 密钥交换；</li><li>AES-256-GCM 会话加密；</li><li>nonce = 12B 计数器，防重放；</li><li>由 <code>DeviceModelSpec.hasSecureChannel</code> 门控启用。</li></ul>
+<p>当前状态：</p>
+<ul class="l2"><li><code>SecureChannel</code> 未在 <code>BLEKit</code> 实现；</li><li><code>negotiatingSecurity</code> 状态预留但不会进入；</li><li>设备是否支持、密钥如何 provisioning，协议未定义；</li><li>因此<strong>不能假设链路已加密</strong>，也不能在日志/诊断包里输出密钥。</li></ul>
+<p>未来启用时要补：</p>
+<ul class="l2"><li>握手帧格式/版本；</li><li>密钥协商与确认；</li><li>nonce 管理/重放窗口；</li><li>密钥轮换/失效；</li><li>降级保护（不能允许“协商失败就明文”）；</li><li>与系统配对的关系（应用层加密 vs 链路加密）。</li></ul>
+<h3 id="10-5-威胁模型">10.5 威胁模型</h3>
+<div class="table-wrap"><table><thead><tr><th>威胁</th><th>BLE 链路加密能防？</th><th>应用层还能做什么</th></tr></thead><tbody><tr><td>被动窃听</td><td>是（加密后）</td><td>不记录 payload；日志脱敏</td></tr><tr><td>主动中间人</td><td>取决于配对/MITM</td><td>应用层签名/绑定</td></tr><tr><td>重放</td><td>部分（nonce/计数器）</td><td>单调计数器、挑战-响应</td></tr><tr><td>冒充设备</td><td>取决于绑定</td><td>SN/证书/签名</td></tr><tr><td>未授权写入</td><td>取决于特征权限</td><td>应用层授权/命令签名</td></tr><tr><td>固件篡改</td><td>否</td><td>OTA Ed25519 签名/安全启动</td></tr><tr><td>手机丢失</td><td>否</td><td>Keychain <code>ThisDeviceOnly</code>、远程登出</td></tr></tbody></table></div>
+<h3 id="10-6-密钥与日志">10.6 密钥与日志</h3>
+<p>架构 §13 红线：</p>
+<ul class="l2"><li>会话密钥存 Keychain，<code>AfterFirstUnlockThisDeviceOnly</code>；</li><li>禁止进 UserDefaults / 日志 / 诊断包；</li><li>Token 不记；手机/邮箱掩码；设备只记前 8 位；</li><li>BLE Release 只记 opcode + 长度 + CRC 结果；</li><li><code>Authorization</code>/<code>Cookie</code> 头移除；</li><li>禁止硬编码密钥；gitleaks CI 扫描。</li></ul>
+<h3 id="10-7-隐私与权限">10.7 隐私与权限</h3>
+<ul class="l2"><li><code>NSBluetoothAlwaysUsageDescription</code> 必填；</li><li>文案 = “用途 + 数据去向”，不要只写“需要蓝牙”；</li><li>权限时机 = 进入添加设备时（产品规则），不要启动就弹；</li><li>不需要定位权限（BLE 扫描本身不需要；除非用 Beacon/区域）；</li><li>不显示 MAC（iOS 也拿不到）；</li><li>设备名/UUID 不翻译；</li><li>诊断包导出前检查是否含 payload/密钥。</li></ul>
+<h3 id="10-8-安全检查清单">10.8 安全检查清单</h3>
+<ul class="l2"><li>[ ] 特征是否有加密/认证权限？固件是否要求？</li><li>[ ] App 是否假设“已配对/已加密”？</li><li>[ ] 是否把 <code>CBPeripheral.identifier</code> 当 SN？</li><li>[ ] 日志是否输出 payload/密钥/Token？</li><li>[ ] Keychain 是否 <code>ThisDeviceOnly</code>？</li><li>[ ] 登出是否清理密钥/意图/诊断？</li><li>[ ] OTA 是否验签/校验型号？</li><li>[ ] 权限文案是否说明用途与数据去向？</li><li>[ ] 是否处理 <code>.unauthorized</code> / <code>.poweredOff</code>？</li><li>[ ] 是否禁止明文降级？</li></ul>
+<hr>
+</section>
+
+    <section class="chapter" id="ch-11" aria-labelledby="ch-11-h">
+<h2 id="ch-11-h">11 · 设备差异与协议插件</h2>
+<h3 id="11-1-差异来自哪里">11.1 差异来自哪里</h3>
+<p>即使都是“BLE 弹道计算器”，不同设备也可能在以下方面不同：</p>
+<div class="table-wrap"><table><thead><tr><th>维度</th><th>差异</th></tr></thead><tbody><tr><td>GATT 布局</td><td>服务/特征 UUID、数量、属性</td></tr><tr><td>帧格式</td><td>同步头、长度、CRC、命令码</td></tr><tr><td>参数布局</td><td>字段顺序、类型、单位、精度</td></tr><tr><td>时序</td><td>响应超时、计算时间、BUSY 行为</td></tr><tr><td>通知</td><td>notify/indicate、是否粘包、是否主动推送</td></tr><tr><td>错误码</td><td>状态码含义、错误帧格式</td></tr><tr><td>固件</td><td>版本、bug、能力（A/B、SN、加密）</td></tr><tr><td>电源</td><td>电量、低电保护、休眠策略</td></tr></tbody></table></div>
+<p>所以不能把 nRF52832 的 UUID/命令写进通用层，也不能在 Feature 里 <code>if deviceName == "..."</code>。</p>
+<h3 id="11-2-通用层-插件">11.2 通用层 + 插件</h3>
+<p>架构决策记录 0009：</p>
+<pre><code class="lang-text">BLEKit（通用）
+  L1 传输：BLETransport / CoreBluetoothAdapter
+  L2 网关：CentralGateway / Scanner / Reconnect / MTU
+  L3/L4：LinkFraming / CommandBus / DeviceSession
+        ↑
+        │ 单向依赖
+BallisticLinkKit（nRF52832 插件）
+  GATTLinkSpec / FrameCodec / CRC / Params / Reading / Link</code></pre>
+<p>规则：</p>
+<ul class="l2"><li><strong>一个设备一个插件</strong>；后续 ABBM 等各自成 target/包；</li><li><strong>插件只能依赖 BLEKit</strong>；禁止 <code>CoreBluetooth</code>/<code>UIKit</code>/<code>SwiftUI</code>/<code>SwiftData</code>；</li><li><strong>插件不持有连接状态</strong>；连接/重连/电源全在 <code>CentralGateway</code>；</li><li><strong>插件不做单位换算</strong>；输出设备原生单位；</li><li><strong>插件不直接写 CB</strong>；通过 <code>DeviceSession</code>。</li></ul>
+<h3 id="11-3-接入新设备-三步">11.3 接入新设备：三步</h3>
+<p><code>docs/runbooks/ble-linking.md</code> 的摘要：</p>
+<p><strong>第一步：定义 GATT 布局</strong></p>
+<pre><code class="lang-swift">public enum ABBMLinkSpec {
+    public static let gatt = GATTLinkSpec(
+        service: BLEUUID(&quot;...&quot;),
+        commandCharacteristic: BLEUUID(&quot;...&quot;),
+        paramsCharacteristic: nil,
+        notifyCharacteristic: BLEUUID(&quot;...&quot;),
+        defaultWriteMode: .withResponse
+    )
+    public static let scanFilter = ScanFilter(serviceIDs: [gatt.service])
+}</code></pre>
+<p><strong>第二步：实现帧编解码</strong></p>
+<pre><code class="lang-swift">public struct ABBMFrameCodec: LinkFraming {
+    public func encode(opcode: UInt8, payload: Data) throws -&gt; Data { ... }
+    public func decode(from buffer: inout Data) throws -&gt; LinkFrame? { ... }
+    public func correlate(_ frame: LinkFrame, to request: LinkRequest) -&gt; LinkCorrelation { ... }
+}</code></pre>
+<p><strong>第三步：实现设备门面</strong></p>
+<pre><code class="lang-swift">public actor ABBMLink {
+    private let session: DeviceSession
+    public func open(_ handle: PeripheralHandle) async throws -&gt; DeviceCapabilities { ... }
+    public func readDistance() async throws -&gt; DistanceReading { ... }
+}</code></pre>
+<p>配套：</p>
+<ul class="l2"><li>黄金向量（协议文档的 hex 样例）；</li><li>半包/粘包/错误帧测试；</li><li>Mock 设备脚本；</li><li>真机联调（只验证物理链路/固件行为，不承担逻辑回归）。</li></ul>
+<h3 id="11-4-能力协商与降级">11.4 能力协商与降级</h3>
+<p>连接后能知道的能力：</p>
+<ul class="l2"><li><code>maximumWriteLengthWithResponse</code> / <code>WithoutResponse</code>；</li><li><code>supportsNotification</code>；</li><li>已发现特征 UUID 列表；</li><li>固件版本（通过命令，不是 GATT 标准特征）。</li></ul>
+<p>不能假设：</p>
+<ul class="l2"><li>一定有 <code>params</code> 特征；</li><li>一定支持 notify；</li><li>一定能写 185 字节；</li><li>一定支持某个命令；</li><li>一定支持 OTA/SN/加密。</li></ul>
+<p>降级策略：</p>
+<div class="table-wrap"><table><thead><tr><th>缺失能力</th><th>降级</th></tr></thead><tbody><tr><td>无 <code>params</code> 特征</td><td>回退到 <code>command</code></td></tr><tr><td>无 notify</td><td>不能走异步结果；该功能标记不支持（不要假装成功）</td></tr><tr><td>写入上限小</td><td>分片；提示可能较慢</td></tr><tr><td>无某命令</td><td>功能不可用；UI 明确说明</td></tr><tr><td>无 SN</td><td>只能本机临时绑定；不承诺跨设备</td></tr><tr><td>无 OTA 能力</td><td>不显示 OTA 入口</td></tr></tbody></table></div>
+<h3 id="11-5-固件版本兼容">11.5 固件版本兼容</h3>
+<ul class="l2"><li><code>GET_VERSION</code>（0x04）返回版本字符串；不要用设备名推断版本。</li><li>版本比较要解析语义化版本；不要字符串直接比大小。</li><li>新固件可能加字段/命令；旧 App 要能忽略未知/拒绝不支持的版本。</li><li>固件升级后，GATT 布局/行为可能变化；重连后重新发现，不要缓存旧特征对象。</li><li>OTA 前必须校验型号/硬件版本/版本递增（架构 §14）。</li></ul>
+<h3 id="11-6-设备身份仍未解决">11.6 设备身份仍未解决</h3>
+<p>再强调一次：</p>
+<ul class="l2"><li><code>PeripheralHandle</code> = <code>CBPeripheral.identifier</code>，只在本机本次安装有效；</li><li><code>DeviceLinkIntent.identityKey</code> 当前 <code>nil</code>；</li><li>协议没有读 SN 命令；</li><li>所以“已知设备”只能是本机记录，不能跨手机/服务端；</li><li>不要用 UUID 冒充 SN；</li><li>不要自己发明 <code>GET_DEVICE_ID</code> 命令；</li><li>等固件补命令后，由插件层解析并回填 <code>identityKey</code>，不改 <code>DeviceLinkIntent</code> 类型。</li></ul>
+<h3 id="11-7-兼容性矩阵模板">11.7 兼容性矩阵模板</h3>
+<div class="table-wrap"><table><thead><tr><th>设备型号</th><th>固件版本</th><th>iOS</th><th>MTU/写入上限</th><th>功能</th><th>结果</th><th>备注</th></tr></thead><tbody><tr><td>nRF52832</td><td>V2.0</td><td>18.x</td><td>20/185</td><td>解算/参数/模型</td><td>待测</td><td>真机池</td></tr><tr><td>...</td><td>...</td><td>...</td><td>...</td><td>...</td><td>...</td><td>...</td></tr></tbody></table></div>
+<p>发版前至少覆盖：</p>
+<ul class="l2"><li>最小写入上限（20B）和常见协商值（185B）；</li><li>前后台切换；</li><li>断连/重连；</li><li>低电量/关机；</li><li>旧固件/新固件；</li><li>不同 iPhone 型号/系统版本。</li></ul>
+<hr>
+</section>
+
+    <section class="chapter" id="ch-12" aria-labelledby="ch-12-h">
+<h2 id="ch-12-h">12 · OTA：为什么它是红线</h2>
+<blockquote class="lede"><p><strong>当前状态</strong>：产品 v3.0 没有 OTA 屏；<code>F-11</code> 是范围外预研；<code>OTAKit</code> 尚未落地。本章讲概念和红线，<strong>不是让你现在实现 OTA</strong>。生产 OTA 必须等 §17#2 固件确认。</p></blockquote>
+<h3 id="12-1-为什么-ota-不能-先写一版">12.1 为什么 OTA 不能“先写一版”</h3>
+<p>OTA 失败不是“功能不可用”，而是<strong>设备变砖</strong>：</p>
+<ul class="l2"><li>用户无法通过 App 恢复；</li><li>可能需要拆机/有线烧录；</li><li>现场（靶场/户外）无法处理；</li><li>品牌信任受损；</li><li>可能是法律/安全问题。</li></ul>
+<p>所以架构把“变砖 = 0”写成红线，并要求四道防线，任何一道都不能移除。</p>
+<h3 id="12-2-四道防线">12.2 四道防线</h3>
+<div class="table-wrap"><table><thead><tr><th>防线</th><th>内容</th><th>目的</th></tr></thead><tbody><tr><td>1. Preflight</td><td>电量、存储、连接、前台确认、版本、SHA-256、Ed25519、型号/硬件匹配</td><td>把不该升的情况挡在开始前</td></tr><tr><td>2. 过程</td><td>A/B 分区 + 滑动窗口（window=4、chunk=240、超时 500ms、单片重试次数待统一）+ ResumeLedger</td><td>断点续传、失败不破坏旧镜像</td></tr><tr><td>3. 校验</td><td>设备端整包哈希 + commit 后重连读版本</td><td>确认真的写对、真的启动</td></tr><tr><td>4. 兜底</td><td>失败自动 <code>abortImage</code>；bootloader 可无限重刷（recovering）</td><td>最坏情况还能救</td></tr></tbody></table></div>
+<h3 id="12-3-preflight-清单">12.3 Preflight 清单</h3>
+<p>架构 §14：</p>
+<ul class="l2"><li>[ ] 电量 ≥30%（设备 + 手机双端）</li><li>[ ] 存储 ≥ 固件包 ×2.5</li><li>[ ] 连接稳定（RSSI/断连历史）</li><li>[ ] 前台确认（禁止后台静默升级）</li><li>[ ] 版本递增（不能降级/同版本）</li><li>[ ] SHA-256 校验</li><li>[ ] Ed25519 验签</li><li>[ ] 型号/硬件版本匹配</li><li>[ ] 固件包来源可信</li><li>[ ] 用户明确知道“升级期间不要断电/离开”</li></ul>
+<p>任何一项不满足 → 不开始，不要“先传着看”。</p>
+<h3 id="12-4-过程参数">12.4 过程参数</h3>
+<div class="table-wrap"><table><thead><tr><th>参数</th><th>值</th><th>说明</th></tr></thead><tbody><tr><td>chunk</td><td>240B</td><td>单次有效数据</td></tr><tr><td>window</td><td>4</td><td>在途未确认 chunk 数</td></tr><tr><td>timeout</td><td>500ms</td><td>单 chunk 超时</td></tr><tr><td>单 chunk 重试</td><td><strong>冲突待决</strong></td><td>架构 §14 写 3；架构 §5.3 / <code>RetryPolicy</code> 注释写 5、backoff 150ms。实现前先统一，不能按任一口径直接写生产代码</td></tr><tr><td>进度</td><td>按已确认字节</td><td>不是“已发送”</td></tr><tr><td>断点</td><td><code>ackedOffset</code> 持久化</td><td>重启/重连后续传</td></tr></tbody></table></div>
+<blockquote class="lede"><p><strong>不要忽略这个冲突</strong>：§14 是 OTA 红线章节，§5.3 是 CommandBus 默认参数章节；两者对 OTA 分片重试的次数/退避不一致。OTA 尚未落地，正确动作是先在架构层统一并补一条测试，而不是在代码里选一个“看起来合理”的值。</p></blockquote>
+<p>为什么按“已确认字节”算进度：</p>
+<ul class="l2"><li>发送成功 ≠ 设备写入成功；</li><li>只有设备 ACK 的 offset 才能作为续传起点；</li><li>否则重启后会跳过未确认数据，导致镜像损坏。</li></ul>
+<h3 id="12-5-ota-状态机">12.5 OTA 状态机</h3>
+<p class="mermaid-hint">以下为原文 Mermaid 源码（保留原样，便于复制到支持 Mermaid 的环境渲染）</p><pre><code class="lang-mermaid">stateDiagram-v2
+    [*] --&gt; idle
+    idle --&gt; preflight: 用户确认
+    preflight --&gt; transferring: 全部检查通过
+    preflight --&gt; failed: 电量/存储/型号/签名不通过
+    transferring --&gt; verifying: 所有 chunk ACK
+    transferring --&gt; aborting: 超时/断连/校验失败/用户取消
+    verifying --&gt; committing: 整包哈希通过
+    verifying --&gt; aborting: 哈希/签名失败
+    committing --&gt; rebooting: commit 成功
+    committing --&gt; aborting: commit 失败
+    rebooting --&gt; verifyingVersion: 重连
+    verifyingVersion --&gt; success: 版本匹配
+    verifyingVersion --&gt; recovering: 版本不匹配/启动失败
+    aborting --&gt; recovering: abortImage
+    recovering --&gt; transferring: 重新升级
+    failed --&gt; [*]
+    success --&gt; [*]</code></pre>
+<p>关键：</p>
+<ul class="l2"><li><strong>commit 之前旧镜像仍可启动</strong>（A/B 的价值）；</li><li><strong>失败自动 abort</strong>，不要留在半写状态；</li><li><strong>重启后必须重连读版本</strong>，不能“最后一片写完就报成功”；</li><li><strong>recovering 状态要可重试</strong>，不能把设备留在 bootloader。</li></ul>
+<h3 id="12-6-失败处理">12.6 失败处理</h3>
+<div class="table-wrap"><table><thead><tr><th>失败点</th><th>处理</th><th>用户看到</th></tr></thead><tbody><tr><td>Preflight 不通过</td><td>不开始</td><td>具体原因 + 怎么解决</td></tr><tr><td>传输中断</td><td>保留 ackedOffset，重连续传</td><td>“已暂停，可续传”</td></tr><tr><td>单 chunk 超时</td><td>按统一后的重试策略重试；仍失败 → abort</td><td>“升级失败，设备可恢复”</td></tr><tr><td>哈希/签名失败</td><td>abort，不 commit</td><td>“固件校验失败”</td></tr><tr><td>commit 失败</td><td>abort/回滚</td><td>“升级未完成，旧版本仍可用”</td></tr><tr><td>重启后版本不匹配</td><td>进入 recovering，允许重刷</td><td>“设备在恢复模式”</td></tr><tr><td>用户取消</td><td>abort（如果已开始写）</td><td>“已取消，设备可恢复”</td></tr></tbody></table></div>
+<h3 id="12-7-固件前置条件-待确认">12.7 固件前置条件（待确认）</h3>
+<p>架构 §14 对固件的硬性要求：</p>
+<div class="table-wrap"><table><thead><tr><th>#</th><th>要求</th><th>状态</th></tr></thead><tbody><tr><td>1</td><td>A/B 分区或 recovery</td><td>§17#2 待确认</td></tr><tr><td>2</td><td><code>enterBootloader</code> / <code>abortImage</code> 指令</td><td>待确认</td></tr><tr><td>3</td><td>任意 offset 续传</td><td>待确认</td></tr><tr><td>4</td><td>双端电量校验</td><td>待确认</td></tr><tr><td>5</td><td>Ed25519 签名固件包</td><td>待确认</td></tr></tbody></table></div>
+<p>在这些确认之前：</p>
+<ul class="l2"><li>不写生产 OTA 代码；</li><li>不定义 OTA 帧格式；</li><li>不把参考实现的 <code>0x80–0x84</code> 命令当成 HLQLink 协议；</li><li>可以做：接口预留、Mock 状态机、失败注入测试、UI 原型。</li></ul>
+<h3 id="12-8-ui-要求">12.8 UI 要求</h3>
+<p>架构 §14：</p>
+<ul class="l2"><li>设置入口 + 进度 sheet；</li><li>锁屏 Live Activity 仅限 OTA 场景可选；</li><li>升级完成后必须显式 end activity；</li><li>前台确认，禁止静默；</li><li>显示阶段（preflight/transfer/verify/commit/reboot）；</li><li>显示“不要断电/离开”；</li><li>失败给恢复入口。</li></ul>
+<h3 id="12-9-ota-测试">12.9 OTA 测试</h3>
+<p>必须模拟：</p>
+<ul class="l2"><li>每个 chunk 边界断电；</li><li>传输中蓝牙关闭；</li><li>传输中断连/重连；</li><li>镜像损坏/哈希错；</li><li>签名错；</li><li>型号不匹配；</li><li>低电量；</li><li>用户取消；</li><li>commit 后重启失败；</li><li>续传 offset 单调不减；</li><li>重复 ACK/乱序 ACK；</li><li>传输中收到普通命令（应拒绝/排队）。</li></ul>
+<h3 id="12-10-反模式">12.10 反模式</h3>
+<div class="table-wrap"><table><thead><tr><th>反模式</th><th>后果</th></tr></thead><tbody><tr><td>先擦除再传</td><td>断电即变砖</td></tr><tr><td>最后一片写完就报成功</td><td>设备可能没 commit/没启动</td></tr><tr><td>只做 App 侧哈希</td><td>设备端镜像可能损坏</td></tr><tr><td>断点从“已发送”算</td><td>跳过未确认数据</td></tr><tr><td>后台静默升级</td><td>用户不知道，断电风险</td></tr><tr><td>降级/同版本覆盖</td><td>不可控</td></tr><tr><td>忽略型号/硬件版本</td><td>刷错固件</td></tr><tr><td>失败不 abort</td><td>设备停在半写状态</td></tr></tbody></table></div>
+<h3 id="12-11-参考实现的边界">12.11 参考实现的边界</h3>
+<p><code>参考资源/OTA_Updater_iOS</code> 是另一套 OTA 参考：</p>
+<ul class="l2"><li>服务 <code>FFE0</code> / <code>FEE0</code>，特征 <code>FFE3</code> / <code>FEE1</code>；</li><li>命令 <code>0x80</code> 编程、<code>0x81</code> 擦除、<code>0x82</code> 校验、<code>0x83</code> 结束、<code>0x84</code> 查询；</li><li>240B 有效数据；</li><li>前台升级，进入后台取消；</li><li>不提供断点续传。</li></ul>
+<p>它和 HLQLink 目标协议<strong>不同</strong>：</p>
+<ul class="l2"><li>没有 A/B；</li><li>没有 Ed25519；</li><li>没有 ResumeLedger；</li><li>服务/命令/分片参数都不同。</li></ul>
+<p>可以借鉴：</p>
+<ul class="l2"><li>失败处理/超时/重连；</li><li><code>maximumWriteValueLength</code> 分片；</li><li>结束未确认不报成功；</li><li>重启后核对版本。</li></ul>
+<p>不能照搬：</p>
+<ul class="l2"><li>UUID/命令码；</li><li>“擦除再写”的流程；</li><li>“无断点续传”的产品行为。</li></ul>
+<hr>
+</section>
+
+    <section class="chapter" id="ch-13" aria-labelledby="ch-13-h">
+<h2 id="ch-13-h">13 · 档案写回：BLE 上的事务</h2>
+<blockquote class="lede"><p><strong>当前状态</strong>：<code>ProfileCodec</code> 生产实现待 §17#1 / <code>R-02</code>；<code>ProfileWriteBackManager</code> 尚未落地；<code>AppEvent.profileWriteBackCompleted</code> 还是 String 占位。本章讲契约与设计，不是已实现代码。</p></blockquote>
+<h3 id="13-1-先分清两种-写">13.1 先分清两种“写”</h3>
+<div class="table-wrap"><table><thead><tr><th>写</th><th>内容</th><th>当前状态</th><th>是否持久化</th></tr></thead><tbody><tr><td><code>SET_PARAMS</code></td><td>当前解算输入（76B 参数包）</td><td>已实现</td><td>协议未定义持久化；不要假设</td></tr><tr><td>档案写回</td><td>命名档案/字段写入设备</td><td>待 <code>ProfileCodec</code></td><td>待确认</td></tr><tr><td>设备设置写回</td><td>实时同步/设备类型/设备 ID</td><td>产品设计</td><td>单字段乐观 UI</td></tr></tbody></table></div>
+<p><strong>不要把 <code>SET_PARAMS</code> 当“保存档案”。</strong> 它只是把当前计算参数发给设备，让设备算一次；设备是否保存、能保存几套、字段布局如何，协议没有定义。</p>
+<h3 id="13-2-六步流程-架构-7-冻结">13.2 六步流程（架构 §7，冻结）</h3>
+<ol><li><strong>修改档案</strong> → 计算 <code>FieldChange</code> diff → UI 呈现变更字段清单，逐字段可撤销。</li><li><strong>保存本地</strong>（App 权威）→ <code>ProfileSyncState = .pendingWriteBack(diff)</code>。</li><li><strong>写回前必须一次轻量确认</strong>（禁止静默自动写回）。</li><li><strong>CommandBus 逐字段写入</strong>，<code>idempotencyKey = "profile:\(id):\(field):\(ver)"</code>。</li><li><strong>读回校验</strong> → <code>success / partial / failure</code>；<code>partial</code> 落 <code>.inconsistent</code>，展示未生效字段 + 重试入口；<code>failure</code> 提供“恢复到修改前”。</li><li><strong><code>previousSnapshot</code> 保留至写回确认成功</strong>；<code>MessageBus</code> 广播 <code>ProfileWriteBackCompleted</code>。</li></ol>
+<h3 id="13-3-为什么是事务">13.3 为什么是事务</h3>
+<p>因为“App 说保存了”和“设备真的生效了”是两件事：</p>
+<ul class="l2"><li>设备可能拒绝某个字段（越界/不支持）；</li><li>设备可能只写成功一部分；</li><li>写回中途断连；</li><li>设备回读值与写入值不同（钳位/舍入）；</li><li>用户可能想撤销。</li></ul>
+<p>六步流程的核心是：</p>
+<ul class="l2"><li><strong>可见</strong>：让用户看到改了哪些字段；</li><li><strong>可确认</strong>：写回前一次轻量确认；</li><li><strong>可验证</strong>：读回比对；</li><li><strong>可回滚</strong>：<code>previousSnapshot</code>；</li><li><strong>可重试</strong>：partial 的未生效字段有入口。</li></ul>
+<h3 id="13-4-幂等键">13.4 幂等键</h3>
+<p>架构 §7 的 key：</p>
+<pre><code class="lang-text">profile:\(profileID):\(field):\(version)</code></pre>
+<p>作用：</p>
+<ul class="l2"><li>同一字段同一版本并发写回，只写一次；</li><li>重试不会重复应用；</li><li>不同字段/不同版本不会误合并。</li></ul>
+<p>反例：</p>
+<pre><code class="lang-swift">// 反例：所有字段共用一个 key
+idempotencyKey: &quot;profileWrite&quot;</code></pre>
+<p>后果：两个不同字段的写回被当成同一个请求，第二个 waiter 拿到第一个字段的结果。</p>
+<h3 id="13-5-读回与-partial">13.5 读回与 partial</h3>
+<p>写回后必须读回：</p>
+<ul class="l2"><li>逐字段比较；</li><li>允许设备钳位/舍入（在容差内）；</li><li>不一致 → <code>partial</code>；</li><li><code>partial</code> 落 <code>.inconsistent</code>，UI 展示“哪些字段没生效”；</li><li>提供“重试未生效字段”；</li><li><code>failure</code> 提供“恢复到修改前”。</li></ul>
+<p>不要：</p>
+<ul class="l2"><li>写成功就报成功；</li><li>读回失败就静默；</li><li>把 partial 当 success；</li><li>把设备回读值直接覆盖本地而不提示。</li></ul>
+<h3 id="13-6-previoussnapshot-与回滚">13.6 previousSnapshot 与回滚</h3>
+<ul class="l2"><li>写回前保存 <code>previousSnapshot</code>；</li><li>直到写回确认成功才丢弃；</li><li>失败/partial 时可用于“恢复到修改前”；</li><li>回滚本身也是一次写回，同样要确认/读回；</li><li>回滚失败要保留快照，不能把用户卡死。</li></ul>
+<h3 id="13-7-断连时">13.7 断连时</h3>
+<p>架构 §7：</p>
+<blockquote class="lede"><p>断连时所有 pending 立即失败回滚并置灰。</p></blockquote>
+<p>实现要点：</p>
+<ul class="l2"><li><strong>架构要求</strong>：<code>CommandBus.shutdown</code>/链路断开时，所有 pending 写回收到错误；</li><li><strong>当前缺口（2026-12-02 核对）</strong>：<code>DeviceSession</code> 只在 <code>close()</code> 里调用 <code>bus?.shutdown()</code>，普通链路断开没有 drain 在途请求；这些请求要等各自 <code>timeout</code> 才失败。写回层必须自己监听连接状态，断连即回滚，不能等超时；</li><li>UI 立即回滚乐观更新；</li><li>置灰写回入口，直到重新连接；</li><li>不要“等重连后偷偷继续写”——用户没有确认；</li><li>重连后重新计算 diff/确认。</li></ul>
+<h3 id="13-8-单字段设备设置">13.8 单字段设备设置</h3>
+<p>产品三项：实时同步开关 / 设备类型 / 设备 ID。</p>
+<p>模式：</p>
+<ol><li>本地约束校验；</li><li>乐观更新 + 保存回滚点；</li><li>写入；</li><li>以设备回读值为准；</li><li>失败回滚 + 错误提示；</li><li>断连时 pending 立即失败回滚并置灰。</li></ol>
+<p>为什么乐观 UI：</p>
+<ul class="l2"><li>开关/选择需要即时反馈；</li><li>BLE 往返可能几百 ms；</li><li>但必须有回滚点，不能“先成功再说”。</li></ul>
+<h3 id="13-9-待确认的档案序列化">13.9 待确认的档案序列化</h3>
+<p><code>ProfileCodec</code> 需要确认：</p>
+<ul class="l2"><li>字段集合（哪些字段写、哪些只本地）；</li><li>字节布局/类型/精度；</li><li>设备可存档案数；</li><li>档案 ID/名称编码；</li><li>版本/兼容；</li><li>写入命令/读回命令；</li><li>部分成功语义。</li></ul>
+<p>在这些确认前：</p>
+<ul class="l2"><li>不定义 <code>ProfileCodec</code> 生产实现；</li><li>不发明 <code>SAVE_PROFILE</code>/<code>LOAD_PROFILE</code> 命令；</li><li>不把 76B 参数包当档案；</li><li>可以定义 Domain 的 <code>FieldChange</code>/<code>ProfileSyncState</code>/<code>WriteBackOutcome</code> 协议；</li><li>可以用 Mock 验证六步流程。</li></ul>
+<h3 id="13-10-写回测试">13.10 写回测试</h3>
+<ul class="l2"><li>diff 计算：新增/修改/删除字段；</li><li>逐字段撤销；</li><li>确认弹窗取消 → 不写；</li><li>写回成功 → 读回一致 → success；</li><li>部分字段失败 → partial/inconsistent；</li><li>全部失败 → failure + 恢复；</li><li>断连 → pending 失败/回滚/置灰；</li><li>重试幂等：同一 key 不重复写；</li><li><code>previousSnapshot</code> 保留/释放；</li><li>事件广播 <code>ProfileWriteBackCompleted</code>；</li><li>登出清理：写回队列/快照/密钥清空。</li></ul>
+<hr>
+</section>
+
+    <section class="chapter" id="ch-14" aria-labelledby="ch-14-h">
+<h2 id="ch-14-h">14 · 诊断与排障</h2>
+<h3 id="14-1-分层定位">14.1 分层定位</h3>
+<p>BLE 问题最怕“凭感觉”。按层定位，先证明再修复：</p>
+<p class="mermaid-hint">以下为原文 Mermaid 源码（保留原样，便于复制到支持 Mermaid 的环境渲染）</p><pre><code class="lang-mermaid">flowchart TD
+    A[&quot;现象&quot;] --&gt; B{&quot;蓝牙可用？&quot;}
+    B -- 否 --&gt; B1[&quot;电源 / 权限 / 硬件&quot;]
+    B -- 是 --&gt; C{&quot;能扫描到？&quot;}
+    C -- 否 --&gt; C1[&quot;广播 / Service UUID / RSSI / 被占用&quot;]
+    C -- 是 --&gt; D{&quot;能连接？&quot;}
+    D -- 否 --&gt; D1[&quot;距离 / 占用 / 固件 / 超时&quot;]
+    D -- 是 --&gt; E{&quot;能发现并订阅？&quot;}
+    E -- 否 --&gt; E1[&quot;UUID / 属性 / 固件 / CCCD&quot;]
+    E -- 是 --&gt; F{&quot;命令有响应？&quot;}
+    F -- 否 --&gt; F1[&quot;通道 / 帧 / 授权 / 超时 / 配对&quot;]
+    F -- 是 --&gt; G{&quot;CRC / 解码通过？&quot;}
+    G -- 否 --&gt; G1[&quot;分片 / 字节序 / CRC / 粘包&quot;]
+    G -- 是 --&gt; H[&quot;业务语义 / UI / 数据&quot;]</code></pre>
+<p>每一层都要有证据：</p>
+<div class="table-wrap"><table><thead><tr><th>层</th><th>证据</th><th>工具</th></tr></thead><tbody><tr><td>电源/权限</td><td><code>BLEAvailability</code>、系统设置</td><td>App 日志、系统设置</td></tr><tr><td>扫描</td><td><code>BLEDiscovery</code>、RSSI、广播数据</td><td>nRF Connect、PacketLogger</td></tr><tr><td>连接</td><td><code>BLEConnectionState</code>、<code>ConnectionFailure</code></td><td>App 日志、设备指示灯</td></tr><tr><td>发现/订阅</td><td>服务/特征列表、<code>isNotifying</code></td><td>App 日志、nRF Connect</td></tr><tr><td>命令</td><td>原始 hex、opcode、超时</td><td><code>FrameRingBuffer</code>、日志</td></tr><tr><td>解码</td><td>CRC 结果、长度、错误类型</td><td>单测/回放</td></tr><tr><td>业务</td><td>参数/结果/状态码</td><td>Feature 日志、设备显示</td></tr></tbody></table></div>
+<h3 id="14-2-frameringbuffer-与-diag">14.2 FrameRingBuffer 与 <code>.diag</code></h3>
+<p>架构 §5.8：</p>
+<ul class="l2"><li><code>FrameRingBuffer</code>：内存环形 2000 条；</li><li><strong>只记元数据</strong>：时间戳、方向、opcode、字节数、校验结果；</li><li><strong>不记 payload 明文</strong>；</li><li>导出 <code>.diag</code> 包 = 帧元数据 + 状态迁移历史 + 设备信息 + App 版本；</li><li>日志禁止输出 payload 明文与密钥。</li></ul>
+<p>为什么只记元数据：</p>
+<ul class="l2"><li>参数/结果可能含用户配置，属于隐私；</li><li>密钥/Token 绝不能进日志；</li><li>元数据足够定位“哪条命令、多长、CRC 对不对、什么时候”。</li></ul>
+<p>Release 日志规则：</p>
+<ul class="l2"><li>只记 opcode + 长度 + CRC 结果；</li><li>不记完整帧；</li><li>不记设备名/UUID 全量（设备只记前 8 位）；</li><li>诊断包导出前再检查。</li></ul>
+<blockquote class="lede"><p><strong>代码核对（2026-12-02）</strong>：当前只有 <code>DeviceSession.diagnosticsSnapshot()</code> 能取到环形缓冲；<code>.diag</code> 打包与导出 UI 尚未落地。不要把“架构设计了 <code>.diag</code>”说成“用户已经能导出”。</p></blockquote>
+<h3 id="14-3-症状表">14.3 症状表</h3>
+<div class="table-wrap"><table><thead><tr><th>症状</th><th>最可能层</th><th>先看</th><th>处置</th></tr></thead><tbody><tr><td>扫描列表空</td><td>电源/权限/广播</td><td><code>BLEAvailability</code>、nRF Connect</td><td>开蓝牙/授权；确认 Service UUID 在广播</td></tr><tr><td>扫描很慢</td><td>广播/节流/RSSI</td><td>广播间隔、RSSI、60s 上限</td><td>靠近；重扫；不要连续扫描</td></tr><tr><td>设备时有时无</td><td>RSSI/干扰/占用</td><td>rawRSSI、是否被连</td><td>靠近；断开其他手机</td></tr><tr><td>连接超时</td><td>距离/占用/固件</td><td><code>ConnectionFailure.timeout(stage:.connect)</code></td><td>重试；查设备</td></tr><tr><td>连上就断</td><td>电源/固件/占用</td><td><code>DisconnectionReason</code></td><td>查固件/电量/其他手机</td></tr><tr><td>服务找不到</td><td>UUID/固件</td><td>完整 UUID、GATT 树</td><td>修 UUID；查固件</td></tr><tr><td>特征找不到</td><td>UUID/固件版本</td><td><code>characteristics</code></td><td>对照固件；不要猜</td></tr><tr><td>订阅失败</td><td>属性/固件</td><td><code>properties</code>、错误</td><td>换特征；查固件</td></tr><tr><td>写入失败</td><td>通道/长度/属性</td><td>目标特征、<code>maximumWriteValueLength</code></td><td>修通道/分片</td></tr><tr><td>命令超时</td><td>帧/授权/通道</td><td>原始 hex、<code>unauthorizedDevice</code></td><td>抓帧；查授权</td></tr><tr><td>CRC 错</td><td>分片/字节序/干扰</td><td>原始 hex、CRC 范围</td><td>修分片/CRC；重试</td></tr><tr><td>结果乱码</td><td>ready 帧/字节序</td><td>48B/0x04/CRC、小端</td><td>修解码</td></tr><tr><td>重连失败</td><td>策略/占用/电源</td><td>attempt、reason</td><td>查上限/占用/电源</td></tr><tr><td>重连循环</td><td>状态机/占用</td><td>状态迁移历史</td><td>停止自动重试；修状态机</td></tr><tr><td>后台不恢复</td><td>配置/强制退出</td><td><code>UIBackgroundModes</code>、restore ID</td><td>补配置；不要承诺强杀恢复</td></tr><tr><td>写回 partial</td><td>设备钳位/字段</td><td>读回值、diff</td><td>展示未生效字段；重试</td></tr><tr><td>OTA 卡住</td><td>固件/续传/校验</td><td>stage、ackedOffset</td><td>按 OTA runbook；不要重头擦</td></tr></tbody></table></div>
+<h3 id="14-4-工具">14.4 工具</h3>
+<div class="table-wrap"><table><thead><tr><th>工具</th><th>用途</th><th>注意</th></tr></thead><tbody><tr><td>Xcode Console</td><td>App 日志、状态迁移</td><td>Release 日志有限；用 Debug</td></tr><tr><td>PacketLogger</td><td>HCI 层抓包</td><td>需要配置；分析 ATT/GATT</td></tr><tr><td>nRF Connect</td><td>看广播、GATT 树、读写/通知</td><td>最快验证“设备是否正常”</td></tr><tr><td>Bluetooth Explorer（macOS）</td><td>抓包/分析</td><td>平台限制</td></tr><tr><td>Instruments（Energy Log）</td><td>功耗</td><td>真机；对比前后台</td></tr><tr><td><code>FrameRingBuffer</code></td><td>帧元数据</td><td>不含 payload；导出 <code>.diag</code></td></tr><tr><td>单测/回放</td><td>复现逻辑</td><td>不需要真机</td></tr></tbody></table></div>
+<p>模拟器不能替代真机：</p>
+<ul class="l2"><li>模拟器没有真实 BLE 硬件；</li><li><code>CoreBluetooth</code> 可能返回 <code>.unsupported</code>；</li><li>UI 可以跑，链路不能；</li><li>真机联调只验证“物理链路 + 固件行为”，逻辑回归靠 Mock/回放。</li></ul>
+<h3 id="14-5-一份好的-bug-报告">14.5 一份好的 Bug 报告</h3>
+<p>模板：</p>
+<pre><code class="lang-text">【现象】一句话 + 发生频率
+【期望】应该发生什么
+【实际】实际发生什么（错误码/状态）
+【环境】iPhone 型号 / iOS / App build / 设备型号 / 固件版本
+【步骤】1…2…3…（可复现）
+【时间】精确到秒（方便对日志）
+【连接状态】扫描/连接/发现/订阅/ready/重连
+【证据】截图 + 原始 hex + .diag + 日志片段
+【最近改动】代码/固件/配置</code></pre>
+<p>不要只发“连不上”+ 一张截图。没有时间、状态、原始帧，很难定位。</p>
+<h3 id="14-6-找固件同事的模板">14.6 找固件同事的模板</h3>
+<pre><code class="lang-text">设备型号/固件版本：
+App build / iOS：
+命令：0xNN（名称）
+发送帧（hex）：
+期望响应：
+实际响应/无响应：
+时间点：
+连接状态：ready / 重连 / 首次连接
+复现频率：
+设备指示灯/串口日志：
+已排除：电源/距离/其他手机占用/App 解码（附单测）</code></pre>
+<p>重点：<strong>先证明 App 发出的字节是对的</strong>（黄金向量/单测），再让对方查固件。否则容易变成“互相怀疑”。</p>
+<h3 id="14-7-五分钟分诊">14.7 五分钟分诊</h3>
+<ol><li><strong>电源/权限</strong>：<code>BLEAvailability</code> 是否 <code>.poweredOn</code>？</li><li><strong>扫描</strong>：能否看到设备？RSSI 多少？是否被占用？</li><li><strong>连接</strong>：卡在 connect 还是 discover？错误 stage？</li><li><strong>订阅</strong>：<code>isNotifying</code> 是否 true？</li><li><strong>写入</strong>：目标特征/长度/模式对不对？</li><li><strong>响应</strong>：原始 hex 是什么？opcode/CRC 对不对？</li><li><strong>解码</strong>：长度/字节序/ready 帧仲裁对不对？</li><li><strong>业务</strong>：状态码/参数/UI 映射对不对？</li></ol>
+<p>每一步只改一个变量；不要同时换设备、换固件、改代码。</p>
+<h3 id="14-8-反模式">14.8 反模式</h3>
+<div class="table-wrap"><table><thead><tr><th>反模式</th><th>问题</th></tr></thead><tbody><tr><td>“应该是信号问题”</td><td>没有证据；可能是 UUID/授权/帧错</td></tr><tr><td>只发截图</td><td>没有时间/状态/原始帧</td></tr><tr><td>打开 payload 全量日志</td><td>隐私/密钥风险</td></tr><tr><td>同时改多个变量</td><td>无法判断哪个生效</td></tr><tr><td>在 Release 里保留详细日志</td><td>隐私/性能</td></tr><tr><td>用模拟器验证 BLE</td><td>无效</td></tr><tr><td>不看 <code>DisconnectionReason</code></td><td>把用户断开当链路丢失</td></tr><tr><td>不看 <code>isNotifying</code></td><td>以为订阅成功</td></tr></tbody></table></div>
+<hr>
+</section>
+
+    <section class="chapter" id="ch-15" aria-labelledby="ch-15-h">
+<h2 id="ch-15-h">15 · 测试策略：没有真机也能把逻辑测透</h2>
+<h3 id="15-1-测试金字塔">15.1 测试金字塔</h3>
+<p>架构 §15.1：</p>
+<div class="table-wrap"><table><thead><tr><th>层</th><th>占比</th><th>手段</th><th>测什么</th></tr></thead><tbody><tr><td>单测</td><td>~70%</td><td>Swift Testing</td><td>编解码、CRC、状态机、CommandBus、重连策略</td></tr><tr><td>契约/回放</td><td>~15%</td><td>帧回放 Fixture</td><td>真机录制的字节流驱动全流程</td></tr><tr><td>UI 快照 + 集成</td><td>~15%</td><td>swift-snapshot-testing</td><td>四态 × 尺寸 × 深色</td></tr><tr><td>真机 E2E</td><td>手工</td><td>发版前矩阵</td><td>物理链路/固件行为</td></tr></tbody></table></div>
+<p>BLE 的特殊性：</p>
+<ul class="l2"><li>CoreBluetooth 不能直接在单元测试里跑；</li><li>真机不可控、不可重复；</li><li>时序/断连/粘包必须能注入；</li><li>所以 <strong><code>BLETransport</code> 协议 + Mock</strong> 是测试的基础。</li></ul>
+<h3 id="15-2-mockbletransport">15.2 MockBLETransport</h3>
+<p><code>HLQLink/Packages/BLEKit/Tests/BLEKitTests/Support/MockBLETransport.swift</code>：</p>
+<p>能力：</p>
+<ul class="l2"><li>脚本化事件：<code>.availabilityChanged</code>、<code>.discovered</code>、<code>.connected</code>、<code>.restored</code>、<code>.disconnected</code>、<code>.received</code>；</li><li>自动应答：收到某帧后回某帧；</li><li>控制写入长度：模拟 20/185；</li><li>注入断连/超时/CRC 错；</li><li>注入 State Restoration；</li><li>记录写入，供断言。</li></ul>
+<p>原则：</p>
+<ul class="l2"><li><strong>只在测试 target</strong>，不进产品二进制；</li><li>产品链只有 <code>CoreBluetoothAdapter</code> 一个实现；</li><li>App 不得提供 mock/演示开关（ADR 0009 追加记录）；</li><li>测试里也不要 <code>if isTesting</code> 分支到业务代码。</li></ul>
+<h3 id="15-3-帧回放与黄金向量">15.3 帧回放与黄金向量</h3>
+<p>来源：</p>
+<ul class="l2"><li>协议 PDF 的 hex 样例；</li><li>真机录制的通知/写入（脱敏）；</li><li>手工构造的边界帧。</li></ul>
+<p>必须覆盖：</p>
+<ul class="l2"><li>正常帧；</li><li>空 payload；</li><li>最大 payload；</li><li>半包（逐字节喂）；</li><li>粘包（多帧一次）；</li><li>错误帧（0xFF + 各状态）；</li><li>就绪帧（48B）；</li><li><code>0x04</code> 歧义帧；</li><li>CRC 错/长度错/同步头错；</li><li>随机 fuzz（只抛 <code>LinkProtocolError</code>，不崩溃）。</li></ul>
+<p>回放测试的断言：</p>
+<ul class="l2"><li>解码出的 opcode/payload；</li><li>消费的字节数；</li><li>剩余缓冲；</li><li>错误类型；</li><li>不重复/不丢帧。</li></ul>
+<h3 id="15-4-时间控制">15.4 时间控制</h3>
+<p>Swift 规范 §14：</p>
+<ul class="l2"><li>用注入的 <code>TestClock</code>，禁止真实 <code>sleep</code>；</li><li>重连 jitter 用固定 <code>randomUnit</code>；</li><li>超时/退避用虚拟时间推进；</li><li>OTA 的 500ms/重试同样用虚拟时间。</li></ul>
+<p>反例：</p>
+<pre><code class="lang-swift">try await Task.sleep(for: .seconds(30)) // 测试会真的等 30s</code></pre>
+<blockquote class="lede"><p><strong>代码核对（2026-12-02）</strong>：<code>CommandBus</code>、<code>CentralGateway</code> 的重连等待、<code>Scanner</code> 的过期清理目前都直接 <code>Task.sleep(for:)</code>，没有注入 <code>Clock</code>；<code>BLEKitTests</code> 也用短真实 sleep 轮询。这与 Swift 规范 §14「超时/重试/节流使用注入 Clock」存在偏差。新增时间相关测试前，应先补 <code>Clock</code> 注入，不要继续扩散真实等待。</p></blockquote>
+<p>正确：</p>
+<pre><code class="lang-swift">await clock.advance(by: .seconds(30))</code></pre>
+<h3 id="15-5-状态机测试">15.5 状态机测试</h3>
+<p><code>CentralGatewayTests</code> / <code>CentralGatewayRestorationTests</code>：</p>
+<ul class="l2"><li>所有合法迁移；</li><li>所有非法迁移（DEBUG 断言/不改变状态）；</li><li><code>ready → disconnected → queuedForReconnect</code>；</li><li>重连次数/退避；</li><li>用户断开不重连；</li><li>永久错误不重连；</li><li>蓝牙关闭/恢复；</li><li><code>.restored</code> 不重复 connect；</li><li>冷启动 <code>retrievePeripherals</code>；</li><li>意图持久化/清除；</li><li>单连接约束。</li></ul>
+<h3 id="15-6-commandbus-测试">15.6 CommandBus 测试</h3>
+<p>见 §8.11。重点是六不变量，不是“覆盖率数字”。</p>
+<h3 id="15-7-重连测试">15.7 重连测试</h3>
+<ul class="l2"><li>前台 8 次/后台 2 次；</li><li>第 n 次等待符合公式；</li><li>jitter 确定性；</li><li>重连成功重置计数；</li><li>重连期间用户切换设备；</li><li>重连期间蓝牙关闭；</li><li>重连失败进入 <code>.failed</code>；</li><li>不重试原因。</li></ul>
+<h3 id="15-8-ota-测试">15.8 OTA 测试</h3>
+<p>见 §12.9。没有固件确认前，用 Mock 状态机验证：</p>
+<ul class="l2"><li>preflight 拒绝；</li><li>chunk ACK/超时/重试；</li><li>ackedOffset 单调；</li><li>断连续传；</li><li>哈希/签名失败；</li><li>commit/reboot/version 校验；</li><li>abort/recovering；</li><li>用户取消。</li></ul>
+<h3 id="15-9-覆盖率与-ci">15.9 覆盖率与 CI</h3>
+<p>架构 §15.3：</p>
+<div class="table-wrap"><table><thead><tr><th>模块</th><th>目标</th></tr></thead><tbody><tr><td>Domain</td><td>≥90%</td></tr><tr><td>BLEKit</td><td>≥85%</td></tr><tr><td>OTAKit</td><td>≥85%</td></tr><tr><td>Feature Model</td><td>≥85%</td></tr><tr><td>整体</td><td>≥75%</td></tr></tbody></table></div>
+<p>CI 门禁：</p>
+<ul class="l2"><li>构建；</li><li>测试；</li><li>快照比对；</li><li>SwiftLint/SwiftFormat；</li><li>依赖规则 <code>swift Scripts/check_dependencies.swift</code>；</li><li>隐私清单；</li><li>gitleaks；</li><li>体积增量；</li><li>codeMap 自检 <code>bash Scripts/check_codemap.sh</code>。</li></ul>
+<h3 id="15-10-真机矩阵">15.10 真机矩阵</h3>
+<p>发版前至少：</p>
+<div class="table-wrap"><table><thead><tr><th>维度</th><th>覆盖</th></tr></thead><tbody><tr><td>iPhone</td><td>小屏/大屏/不同芯片</td></tr><tr><td>iOS</td><td>当前最低 + 最新</td></tr><tr><td>设备</td><td>nRF52832 至少 2 台</td></tr><tr><td>固件</td><td>当前发布版 + 上一版</td></tr><tr><td>距离</td><td>近/中/远/遮挡</td></tr><tr><td>电源</td><td>正常/低电/关机/重启</td></tr><tr><td>前后台</td><td>切换/锁屏/恢复/强杀</td></tr><tr><td>干扰</td><td>Wi-Fi/人多/金属环境</td></tr><tr><td>异常</td><td>断连/重连/占用/未授权</td></tr></tbody></table></div>
+<p>真机只验证“物理链路 + 固件行为”；逻辑回归靠单测/回放。</p>
+<hr>
+</section>
+
+    <section class="chapter" id="ch-16" aria-labelledby="ch-16-h">
+<h2 id="ch-16-h">16 · 性能与功耗</h2>
+<h3 id="16-1-连接间隔的权衡">16.1 连接间隔的权衡</h3>
+<div class="table-wrap"><table><thead><tr><th>连接间隔</th><th>延迟</th><th>吞吐</th><th>功耗</th><th>适用</th></tr></thead><tbody><tr><td>小（~15ms）</td><td>低</td><td>高</td><td>高</td><td>交互/OTA</td></tr><tr><td>中（~30–50ms）</td><td>中</td><td>中</td><td>中</td><td>常规</td></tr><tr><td>大（~100ms+）</td><td>高</td><td>低</td><td>低</td><td>后台/低频</td></tr></tbody></table></div>
+<p>App 不能设置连接间隔；设备可以提议，iOS 裁决。能做的是：</p>
+<ul class="l2"><li>减少往返；</li><li>合并命令；</li><li>避免无意义轮询；</li><li>用通知而不是读轮询；</li><li>后台降低频率。</li></ul>
+<h3 id="16-2-扫描功耗">16.2 扫描功耗</h3>
+<p>扫描是“开接收窗口”，占空比越高越耗电：</p>
+<ul class="l2"><li>前台 60s 上限；</li><li>页面不可见立即停；</li><li>不要同时跑多个扫描；</li><li>后台必须 Service UUID 过滤；</li><li>不要用扫描做“在线状态”轮询。</li></ul>
+<h3 id="16-3-通知频率">16.3 通知频率</h3>
+<p>高频传感器：</p>
+<ul class="l2"><li><code>.bufferingNewest(1)</code>，只要最新；</li><li>UI 按帧率节流（例如 10–30Hz）；</li><li>不要每个通知都触发 SwiftUI 全量刷新；</li><li>不要在主线程做解码/格式化。</li></ul>
+<p>状态事件：</p>
+<ul class="l2"><li><code>.bufferingNewest(32)</code>；</li><li>合并短时间内的重复状态；</li><li>UI 只渲染最终状态。</li></ul>
+<h3 id="16-4-分片开销">16.4 分片开销</h3>
+<p>一次写入的协议开销：</p>
+<pre><code class="lang-text">ATT 头 3B + 帧头 3B（SYNC/CMD/LEN）+ CRC 2B</code></pre>
+<p>有效载荷率：</p>
+<pre><code class="lang-text">fragmentSize / (fragmentSize + 3)   // 仅 ATT
+payload / (payload + 5)             // 仅帧</code></pre>
+<p>例：20B 分片，实际 ATT 包 23B；81B 帧分 5 片，每片都有 ATT 头，开销约 15B + 帧头 5B。</p>
+<p>优化：</p>
+<ul class="l2"><li>尽量让一帧落在一个 MTU 内；</li><li>控制命令不要频繁小包；</li><li>批量数据分页；</li><li>OTA 用 240B chunk（在 MTU 允许时）。</li></ul>
+<h3 id="16-5-后台功耗">16.5 后台功耗</h3>
+<p>架构 §16 目标：持续连接 1h 额外耗电 ≤8%。</p>
+<p>常见超标原因：</p>
+<ul class="l2"><li>扫描没停；</li><li>高频 notify + 每帧 UI 刷新；</li><li>重连风暴；</li><li>无界缓冲导致内存/CPU；</li><li>后台定时器轮询；</li><li>日志/诊断写盘过多。</li></ul>
+<h3 id="16-6-测量">16.6 测量</h3>
+<div class="table-wrap"><table><thead><tr><th>方法</th><th>看什么</th></tr></thead><tbody><tr><td>Instruments Energy Log</td><td>前后台功耗、唤醒次数</td></tr><tr><td>Xcode Signposts</td><td>连接/发现/命令耗时</td></tr><tr><td>PacketLogger</td><td>空口包量、重传</td></tr><tr><td><code>FrameRingBuffer</code></td><td>帧量/错误率</td></tr><tr><td>真机电池测试</td><td>1h 连接耗电</td></tr></tbody></table></div>
+<h3 id="16-7-预算表">16.7 预算表</h3>
+<div class="table-wrap"><table><thead><tr><th>指标</th><th>目标</th></tr></thead><tbody><tr><td>扫描首结果</td><td>≤1.5s</td></tr><tr><td>连接 → 可收发</td><td>≤3.0s</td></tr><tr><td>指令 RTT</td><td>≤300ms</td></tr><tr><td>重连成功率</td><td>≥95%（10s 内）</td></tr><tr><td>单次解算</td><td>≤5ms</td></tr><tr><td>距离步进到读数</td><td>≤16ms</td></tr><tr><td>1h 连接耗电</td><td>≤8%</td></tr><tr><td>OTA 成功率</td><td>≥99%</td></tr><tr><td>变砖</td><td>0（红线）</td></tr></tbody></table></div>
+<h3 id="16-8-性能问题排查顺序">16.8 性能问题排查顺序</h3>
+<ol><li>先看是不是<strong>扫描没停</strong>/重连风暴；</li><li>再看通知频率/UI 刷新；</li><li>再看分片/往返；</li><li>再看解码/格式化是否在主线程；</li><li>最后才怀疑 BLE 连接参数。</li></ol>
+<hr>
+</section>
+
+    <section class="chapter" id="ch-17" aria-labelledby="ch-17-h">
+<h2 id="ch-17-h">17 · 典型难点与解决方案</h2>
+<p>这一章把前面散落的“坑”集中成可查表。每个难点按“症状 → 根因 → 做法 → 落点 → 反模式”组织。</p>
+<h3 id="17-1-corebluetooth-delegate-线程-vs-actor-隔离">17.1 CoreBluetooth delegate 线程 vs actor 隔离</h3>
+<div class="table-wrap"><table><thead><tr><th>项</th><th>内容</th></tr></thead><tbody><tr><td>症状</td><td>数据竞争、偶发崩溃、状态错乱、TSAN 警告</td></tr><tr><td>根因</td><td>CB 回调在专用队列；Swift actor 状态在另一个隔离域；<code>@unchecked Sendable</code> 掩盖竞争</td></tr><tr><td>做法</td><td>所有 adapter 可变状态只在一条串行队列读写；delegate 只翻译成 <code>TransportEvent</code>；上层 actor 串行处理；<code>@unchecked Sendable</code> 必须注释保护机制</td></tr><tr><td>落点</td><td><code>CoreBluetoothAdapter.queue</code>、<code>CentralGateway</code> actor、<code>DeviceSession</code> actor</td></tr><tr><td>反模式</td><td>在 delegate 里直接改 UI/业务状态；多个队列访问同一属性；无注释的 <code>@unchecked Sendable</code></td></tr></tbody></table></div>
+<h3 id="17-2-没有请求-id-响应怎么配对">17.2 没有请求 ID，响应怎么配对</h3>
+<div class="table-wrap"><table><thead><tr><th>项</th><th>内容</th></tr></thead><tbody><tr><td>症状</td><td>结果串台、错误配错、偶发超时</td></tr><tr><td>根因</td><td>协议只回显命令码；错误帧 0xFF 无命令码；无序列号</td></tr><tr><td>做法</td><td>窗口固定 1；按回显码配对；0xFF 配给在途；GET_RESULT 特判 0x04/44B；其它进 unsolicited</td></tr><tr><td>落点</td><td><code>CommandBus.deliver</code>、<code>LinkFraming.correlate</code></td></tr><tr><td>反模式</td><td>并发发多条再按顺序猜；把每个 notify 都当响应；调大 window 不提协议</td></tr></tbody></table></div>
+<h3 id="17-3-并发-ui-与单链路">17.3 并发 UI 与单链路</h3>
+<div class="table-wrap"><table><thead><tr><th>项</th><th>内容</th></tr></thead><tbody><tr><td>症状</td><td>连点按钮后响应乱、超时、设备忙</td></tr><tr><td>根因</td><td>BLE 链路串行；固件可能单线程；无请求 ID</td></tr><tr><td>做法</td><td>所有命令进 CommandBus；优先级；窗口 1；关键操作禁用重复点击；批量可分页/取消</td></tr><tr><td>落点</td><td><code>CommandBus</code>、<code>LinkPriority</code></td></tr><tr><td>反模式</td><td>每个按钮一个 <code>Task</code> 直接写；并行 <code>writeValue</code>；无队列</td></tr></tbody></table></div>
+<h3 id="17-4-重试-vs-幂等">17.4 重试 vs 幂等</h3>
+<div class="table-wrap"><table><thead><tr><th>项</th><th>内容</th></tr></thead><tbody><tr><td>症状</td><td>重复写、参数应用两次、设备状态异常</td></tr><tr><td>根因</td><td>超时≠设备没收到；重试可能重复执行</td></tr><tr><td>做法</td><td>只重试幂等/可安全重放；幂等键包含身份/字段/版本；读回校验；非幂等命令不自动重试</td></tr><tr><td>落点</td><td><code>RetryPolicy</code>、<code>idempotencyKey</code>、写回六步</td></tr><tr><td>反模式</td><td>所有错误都重试；RESET 重试；不同 payload 共用一个 key</td></tr></tbody></table></div>
+<h3 id="17-5-命令中途断连">17.5 命令中途断连</h3>
+<div class="table-wrap"><table><thead><tr><th>项</th><th>内容</th></tr></thead><tbody><tr><td>症状</td><td>UI 永久转圈、continuation 泄漏、状态卡住</td></tr><tr><td>根因</td><td>链路断了，等待者没人 resume；重连后旧请求还在</td></tr><tr><td>做法</td><td>目标：<code>shutdown</code>/断连时 drain 所有 waiter；每个 continuation 恰好 resume 一次；UI 收到错误；重连后重新提交。当前普通断连 drain 未接线，见 §13.7</td></tr><tr><td>落点</td><td><code>CommandBus.shutdown</code>、<code>DeviceSession.close</code>、<code>CentralGateway.handle(.disconnected)</code></td></tr><tr><td>反模式</td><td>断连只改 UI 状态；旧 bus 不关闭就新建；忽略超时任务</td></tr></tbody></table></div>
+<h3 id="17-6-半包-粘包">17.6 半包/粘包</h3>
+<div class="table-wrap"><table><thead><tr><th>项</th><th>内容</th></tr></thead><tbody><tr><td>症状</td><td>CRC 错、截断、丢结果、偶发解析失败</td></tr><tr><td>根因</td><td>BLE 是字节块，不是消息；一次 notify 可能是半帧/多帧</td></tr><tr><td>做法</td><td>累积缓冲；循环 decode；半包返回 nil 不消费；CRC/长度校验；fuzz</td></tr><tr><td>落点</td><td><code>DeviceSession.ingest</code>、<code>BallisticFrameCodec.decode</code></td></tr><tr><td>反模式</td><td>一次 notify 解析一次；收到不完整就清缓冲；按字符串切</td></tr></tbody></table></div>
+<h3 id="17-7-mtu-不确定">17.7 MTU 不确定</h3>
+<div class="table-wrap"><table><thead><tr><th>项</th><th>内容</th></tr></thead><tbody><tr><td>症状</td><td>某台手机能写，另一台写超长；偶发 <code>payloadTooLarge</code></td></tr><tr><td>根因</td><td>iOS 协商值不同；固件上限不同；硬编码 20/185</td></tr><tr><td>做法</td><td>连接后读 <code>maximumWriteValueLength</code>；按模式分别取；分片；测试 20/185</td></tr><tr><td>落点</td><td><code>MTUNegotiator</code>、<code>WriteStrategy</code>、<code>DeviceSession.writeRaw</code></td></tr><tr><td>反模式</td><td>假设 185；只按 MTU-3 算；不区分 with/without response</td></tr></tbody></table></div>
+<h3 id="17-8-通知丢失-积压">17.8 通知丢失/积压</h3>
+<div class="table-wrap"><table><thead><tr><th>项</th><th>内容</th></tr></thead><tbody><tr><td>症状</td><td>传感器数据跳变、内存涨、UI 卡</td></tr><tr><td>根因</td><td>默认无界 AsyncStream；消费慢；后台挂起</td></tr><tr><td>做法</td><td>显式 bufferingPolicy；传感器 newest 1；状态 newest 32；命令响应不进缓冲；历史分页</td></tr><tr><td>落点</td><td><code>AsyncStream</code> 构造、<code>DeviceSession.unsolicited</code></td></tr><tr><td>反模式</td><td>默认无界；多个消费者各自缓冲；每帧刷新 UI</td></tr></tbody></table></div>
+<h3 id="17-9-后台与-state-restoration">17.9 后台与 State Restoration</h3>
+<div class="table-wrap"><table><thead><tr><th>项</th><th>内容</th></tr></thead><tbody><tr><td>症状</td><td>后台断连不恢复、订阅丢失、重复连接</td></tr><tr><td>根因</td><td>App 被挂起；GATT 状态不恢复；central 创建太晚；先 start 后订阅</td></tr><tr><td>做法</td><td><code>bluetooth-central</code>；restore ID；早期创建；先订阅再 start；恢复后重新 discover/subscribe；持久化意图</td></tr><tr><td>落点</td><td><code>Info.plist</code>、<code>CoreBluetoothAdapter</code>、<code>CentralGateway.attachRestored</code>、<code>DeviceLinkIntent</code></td></tr><tr><td>反模式</td><td>在 View 里创建 central；假设 willRestoreState 已 ready；忘记 setNotify</td></tr></tbody></table></div>
+<h3 id="17-10-权限-电源状态-ux">17.10 权限/电源状态 UX</h3>
+<div class="table-wrap"><table><thead><tr><th>项</th><th>内容</th></tr></thead><tbody><tr><td>症状</td><td>空列表、用户以为设备坏、反复扫描</td></tr><tr><td>根因</td><td><code>.unauthorized</code>/<code>.poweredOff</code>/<code>.unsupported</code> 没展示；把空列表当“没设备”</td></tr><tr><td>做法</td><td><code>BLEAvailability</code> 状态映射；可操作提示；等状态恢复；去设置；不要盲目重试</td></tr><tr><td>落点</td><td><code>BLEAvailability</code>、配对页 Model</td></tr><tr><td>反模式</td><td>只显示“未找到设备”；不区分失败与空；未授权时重扫</td></tr></tbody></table></div>
+<h3 id="17-11-设备差异-固件-bug">17.11 设备差异/固件 bug</h3>
+<div class="table-wrap"><table><thead><tr><th>项</th><th>内容</th></tr></thead><tbody><tr><td>症状</td><td>一台设备正常，另一台异常；时序偶发</td></tr><tr><td>根因</td><td>GATT/帧/时序/错误码不同；固件 bug</td></tr><tr><td>做法</td><td>一设备一插件；能力发现；超时可配置；黄金向量；真机矩阵；版本门控</td></tr><tr><td>落点</td><td><code>GATTLinkSpec</code>、<code>LinkFraming</code>、<code>BallisticLinkSpec</code></td></tr><tr><td>反模式</td><td>在 Feature 里按设备名分支；硬编码 UUID/超时；假设固件行为</td></tr></tbody></table></div>
+<h3 id="17-12-ota-安全">17.12 OTA 安全</h3>
+<div class="table-wrap"><table><thead><tr><th>项</th><th>内容</th></tr></thead><tbody><tr><td>症状</td><td>变砖、卡 bootloader、假成功</td></tr><tr><td>根因</td><td>断电/断连/坏包/错型号/无回滚</td></tr><tr><td>做法</td><td>四道防线；A/B；preflight；续传；验签/哈希；abort；重启读版本</td></tr><tr><td>落点</td><td>架构 §14、<code>OTAKit</code>（未落地）</td></tr><tr><td>反模式</td><td>先擦除；最后一片写完就报成功；跳过签名；后台静默</td></tr></tbody></table></div>
+<h3 id="17-13-写回一致性">17.13 写回一致性</h3>
+<div class="table-wrap"><table><thead><tr><th>项</th><th>内容</th></tr></thead><tbody><tr><td>症状</td><td>App 显示已保存，设备还是旧值；部分字段不生效</td></tr><tr><td>根因</td><td>无事务/读回；断连；设备钳位；静默写</td></tr><tr><td>做法</td><td>六步流程；diff/确认；逐字段幂等；读回；partial/inconsistent；previousSnapshot</td></tr><tr><td>落点</td><td>架构 §7、<code>ProfileSyncState</code>、<code>FieldChange</code></td></tr><tr><td>反模式</td><td>乐观 UI 无回滚；写成功即成功；忽略读回；断连继续写</td></tr></tbody></table></div>
+<h3 id="17-14-无真机测试">17.14 无真机测试</h3>
+<div class="table-wrap"><table><thead><tr><th>项</th><th>内容</th></tr></thead><tbody><tr><td>症状</td><td>无法复现、测试靠真机、回归慢</td></tr><tr><td>根因</td><td>CoreBluetooth 不可注入；时序不可控</td></tr><tr><td>做法</td><td><code>BLETransport</code> 协议；Mock 脚本；帧回放；TestClock；黄金向量；fuzz</td></tr><tr><td>落点</td><td><code>Tests/BLEKitTests/Support/MockBLETransport.swift</code>、现有 <code>BallisticFrameCodecTests</code>（<code>FrameReplayTests</code> 是架构计划目标，尚未落地）</td></tr><tr><td>反模式</td><td>业务代码 <code>if isTesting</code>；真实 sleep；只靠 UI 测试</td></tr></tbody></table></div>
+<h3 id="17-15-rssi-信号展示">17.15 RSSI/信号展示</h3>
+<div class="table-wrap"><table><thead><tr><th>项</th><th>内容</th></tr></thead><tbody><tr><td>症状</td><td>信号条跳、距离不准、用户误判</td></tr><tr><td>根因</td><td>RSSI 噪声/遮挡/发射功率未知；allowDuplicates=false</td></tr><tr><td>做法</td><td>EWMA；定性分档；迟滞；不显示米；用排序/过滤而非测距</td></tr><tr><td>落点</td><td><code>RSSISmoother</code>、<code>BLEDiscovery.rawRSSI</code></td></tr><tr><td>反模式</td><td>线性映射距离；显示精确 dBm；每包刷新</td></tr></tbody></table></div>
+<h3 id="17-16-状态爆炸-非法迁移">17.16 状态爆炸/非法迁移</h3>
+<div class="table-wrap"><table><thead><tr><th>项</th><th>内容</th></tr></thead><tbody><tr><td>症状</td><td>“已连接”与“重连中”同时出现；重复连接；UI 闪烁</td></tr><tr><td>根因</td><td>多个布尔量；多处改状态；事件乱序</td></tr><tr><td>做法</td><td>单一 enum；唯一 transition 出口；合法迁移表；DEBUG 断言；单测覆盖；UI 穷尽 switch</td></tr><tr><td>落点</td><td><code>BLEConnectionState</code>、<code>CentralGateway.transition</code></td></tr><tr><td>反模式</td><td><code>isConnected</code>/<code>isConnecting</code> 组合；View 改状态；忽略迟到事件</td></tr></tbody></table></div>
+<hr>
+</section>
+
+    <section class="chapter" id="ch-18" aria-labelledby="ch-18-h">
+<h2 id="ch-18-h">18 · 术语表与速查</h2>
+<h3 id="18-1-术语表">18.1 术语表</h3>
+<h4>无线与连接</h4>
+<div class="table-wrap"><table><thead><tr><th>术语</th><th>英文</th><th>一句话解释</th></tr></thead><tbody><tr><td>BLE</td><td>Bluetooth Low Energy</td><td>低功耗蓝牙，短包、事件驱动、面向属性</td></tr><tr><td>GAP</td><td>Generic Access Profile</td><td>负责广播、扫描、连接、角色</td></tr><tr><td>GATT</td><td>Generic Attribute Profile</td><td>负责服务/特征/描述符的数据组织</td></tr><tr><td>ATT</td><td>Attribute Protocol</td><td>GATT 的底层传输协议，定义读/写/通知的包格式</td></tr><tr><td>Central</td><td>中心设备</td><td>发起扫描/连接的设备；iPhone</td></tr><tr><td>Peripheral</td><td>外设</td><td>广播/接受连接的设备；nRF52832</td></tr><tr><td>Advertiser</td><td>广播者</td><td>发广播包的设备</td></tr><tr><td>Scanner</td><td>扫描者</td><td>听广播包的设备</td></tr><tr><td>Connection Interval</td><td>连接间隔</td><td>两次连接事件之间的时间</td></tr><tr><td>Slave Latency</td><td>从机延迟</td><td>外设可跳过的连接事件数</td></tr><tr><td>Supervision Timeout</td><td>监督超时</td><td>多久收不到包判定断连</td></tr><tr><td>RSSI</td><td>接收信号强度</td><td>负 dBm，越大（越接近 0）越强</td></tr><tr><td>Tx Power</td><td>发射功率</td><td>设备广播的参考功率</td></tr><tr><td>Pairing</td><td>配对</td><td>建立密钥的过程</td></tr><tr><td>Bonding</td><td>绑定</td><td>保存密钥，下次免配对</td></tr><tr><td>MITM</td><td>中间人</td><td>攻击者插入双方之间</td></tr><tr><td>Just Works</td><td>免确认配对</td><td>无 MITM 保护的配对方式</td></tr><tr><td>LE Secure Connections</td><td>LE 安全连接</td><td>较新的配对算法</td></tr></tbody></table></div>
+<h4>GATT 与数据</h4>
+<div class="table-wrap"><table><thead><tr><th>术语</th><th>英文</th><th>一句话解释</th></tr></thead><tbody><tr><td>Service</td><td>服务</td><td>一组相关特征的集合</td></tr><tr><td>Characteristic</td><td>特征</td><td>服务里的一个数据点/寄存器</td></tr><tr><td>Descriptor</td><td>描述符</td><td>特征的元数据</td></tr><tr><td>CCCD</td><td>Client Characteristic Configuration Descriptor</td><td>开关 notify/indicate 的描述符</td></tr><tr><td>UUID</td><td>Universally Unique Identifier</td><td>服务/特征的类型 ID</td></tr><tr><td>Handle</td><td>句柄</td><td>ATT 给特征的本地 16-bit 标识，重连可能变</td></tr><tr><td>MTU</td><td>Maximum Transmission Unit</td><td>一次 ATT 包的最大字节</td></tr><tr><td>Notify</td><td>通知</td><td>设备主动推，应用层无 ACK</td></tr><tr><td>Indicate</td><td>指示</td><td>设备主动推，有应用层 ACK</td></tr><tr><td>Write With Response</td><td>有响应写</td><td>有 ATT ACK</td></tr><tr><td>Write Without Response</td><td>无响应写</td><td>无 ATT ACK，需流控</td></tr><tr><td>Advertising</td><td>广播</td><td>未连接时的自我介绍</td></tr><tr><td>Scan Response</td><td>扫描响应</td><td>主动扫描时补充的广播数据</td></tr><tr><td>Fragmentation</td><td>分片</td><td>把大帧拆成多次写入/通知</td></tr><tr><td>Reassembly</td><td>重组</td><td>按长度把分片拼回帧</td></tr><tr><td>Half Packet</td><td>半包</td><td>一次只到了帧的一部分</td></tr><tr><td>Sticky Packet</td><td>粘包</td><td>一次到了多帧</td></tr></tbody></table></div>
+<h4>协议与项目</h4>
+<div class="table-wrap"><table><thead><tr><th>术语</th><th>英文</th><th>一句话解释</th></tr></thead><tbody><tr><td>Frame</td><td>帧</td><td>带同步头/长度/CRC 的消息单元</td></tr><tr><td>CRC</td><td>Cyclic Redundancy Check</td><td>循环冗余校验，检错不加密</td></tr><tr><td>Opcode</td><td>操作码</td><td>帧里的命令码</td></tr><tr><td>Correlation</td><td>配对</td><td>把响应帧对应到请求</td></tr><tr><td>Unsolicited</td><td>主动推送</td><td>没有对应请求的帧</td></tr><tr><td>Window</td><td>窗口</td><td>允许同时在途的请求数</td></tr><tr><td>In-flight</td><td>在途</td><td>已发出、等响应的请求</td></tr><tr><td>Idempotency</td><td>幂等</td><td>同一请求重复执行结果一致</td></tr><tr><td>Backoff</td><td>退避</td><td>失败后等待再试</td></tr><tr><td>Jitter</td><td>抖动</td><td>在等待时间上加随机偏移</td></tr><tr><td>State Restoration</td><td>状态恢复</td><td>系统把后台连接交还 App</td></tr><tr><td>Continuation</td><td>续体</td><td>Swift async 等待的底层机制</td></tr><tr><td>Actor</td><td>演员</td><td>Swift 的隔离状态单元</td></tr><tr><td><code>@unchecked Sendable</code></td><td>非检查发送</td><td>开发者承诺线程安全，编译器不验证</td></tr><tr><td>Plugin</td><td>插件</td><td>一台设备一个协议实现</td></tr></tbody></table></div>
+<h3 id="18-2-状态速查">18.2 状态速查</h3>
+<div class="table-wrap"><table><thead><tr><th>状态</th><th>含义</th><th>UI</th><th>允许的下一步</th></tr></thead><tbody><tr><td><code>disconnected</code></td><td>未连接</td><td>连接按钮</td><td>connecting/scanning/queued</td></tr><tr><td><code>queuedForReconnect</code></td><td>等待重连</td><td>第 n 次重连</td><td>connecting/failed</td></tr><tr><td><code>scanning</code></td><td>扫描中</td><td>雷达/列表</td><td>connecting/disconnected</td></tr><tr><td><code>connecting</code></td><td>连接中</td><td>连接中</td><td>discoveringServices/failed</td></tr><tr><td><code>discoveringServices</code></td><td>发现服务/特征/订阅</td><td>准备设备</td><td>ready/failed</td></tr><tr><td><code>negotiatingSecurity</code></td><td>安全握手（预留）</td><td>安全握手</td><td>ready/failed</td></tr><tr><td><code>ready</code></td><td>可收发</td><td>已连接</td><td>disconnecting/disconnected/failed</td></tr><tr><td><code>disconnecting</code></td><td>断开中</td><td>断开中</td><td>disconnected/failed</td></tr><tr><td><code>failed</code></td><td>失败</td><td>错误 + 重试</td><td>connecting/scanning</td></tr></tbody></table></div>
+<h3 id="18-3-命令-状态速查">18.3 命令/状态速查</h3>
+<div class="table-wrap"><table><thead><tr><th>CMD</th><th>名称</th><th>方向</th><th>超时</th></tr></thead><tbody><tr><td><code>0x01</code></td><td>SET_PARAMS</td><td>App→设备</td><td>500ms</td></tr><tr><td><code>0x02</code></td><td>CALCULATE</td><td>App→设备</td><td>500ms</td></tr><tr><td><code>0x03</code></td><td>GET_RESULT</td><td>App→设备</td><td>1s</td></tr><tr><td><code>0x04</code></td><td>GET_VERSION</td><td>App→设备</td><td>500ms</td></tr><tr><td><code>0x05</code></td><td>RESET</td><td>App→设备</td><td>500ms</td></tr><tr><td><code>0x06</code></td><td>REQUEST_SENSORS</td><td>设备→App</td><td>—</td></tr><tr><td><code>0x10</code></td><td>GET_DRAG_MODEL_COUNT</td><td>App→设备</td><td>500ms</td></tr><tr><td><code>0x11</code></td><td>GET_DRAG_MODEL_NAME</td><td>App→设备</td><td>500ms</td></tr><tr><td><code>0x12</code></td><td>SET_DRAG_MODEL</td><td>App→设备</td><td>500ms</td></tr><tr><td><code>0x13</code></td><td>GET_DRAG_MODEL</td><td>App→设备</td><td>500ms</td></tr><tr><td><code>0xFF</code></td><td>ERROR</td><td>设备→App</td><td>—</td></tr></tbody></table></div>
+<div class="table-wrap"><table><thead><tr><th>状态</th><th>名称</th><th>处置</th></tr></thead><tbody><tr><td><code>0x00</code></td><td>OK</td><td>继续</td></tr><tr><td><code>0x01</code></td><td>ERROR</td><td>展示/上报</td></tr><tr><td><code>0x02</code></td><td>BUSY</td><td>100ms 后重试，最多 3 次</td></tr><tr><td><code>0x03</code></td><td>INVALID_CRC</td><td>重发；持续错查链路</td></tr><tr><td><code>0x04</code></td><td>RESULT_READY</td><td>解析 44B</td></tr><tr><td><code>0x05</code></td><td>RESULT_INVALID</td><td>重新计算/检查参数</td></tr><tr><td><code>0x06</code></td><td>INVALID_PARAM</td><td>客户端提前校验</td></tr></tbody></table></div>
+<h3 id="18-4-决策树-现在该看哪一层">18.4 决策树：现在该看哪一层</h3>
+<pre><code class="lang-text">出问题了
+├─ 蓝牙可用吗？
+│  ├─ 否 → BLEAvailability（电源/权限/硬件）
+│  └─ 是
+├─ 能扫到吗？
+│  ├─ 否 → 广播/Service UUID/RSSI/被占用
+│  └─ 是
+├─ 能连上吗？
+│  ├─ 否 → 距离/占用/固件/超时
+│  └─ 是
+├─ 服务/特征/订阅 OK 吗？
+│  ├─ 否 → UUID/属性/CCCD/固件
+│  └─ 是
+├─ 命令有响应吗？
+│  ├─ 否 → 通道/帧/授权/超时
+│  └─ 是
+├─ CRC/解码 OK 吗？
+│  ├─ 否 → 分片/字节序/CRC/粘包
+│  └─ 是
+└─ 业务/UI 对吗？
+   ├─ 否 → 参数/单位/状态映射
+   └─ 是 → 不是 BLE 问题</code></pre>
+<h3 id="18-5-只记住十条">18.5 只记住十条</h3>
+<ol><li><strong>连接成功 ≠ 可用</strong>：还要发现服务、特征、订阅。</li><li><strong>订阅是 ready 的前置条件</strong>：<code>isNotifying == true</code> 才算。</li><li><strong>不要假设 MTU</strong>：连接后读 <code>maximumWriteValueLength</code>。</li><li><strong>一次 notify 不是一帧</strong>：必须缓冲 + 循环 decode。</li><li><strong>控制命令用 <code>withResponse</code></strong>：无响应写入会静默失败。</li><li><strong>窗口固定 1</strong>：协议没有请求 ID，调大必配错。</li><li><strong>重试必须幂等</strong>：超时不代表设备没收到。</li><li><strong>断连要 drain</strong>：每个 continuation 恰好 resume 一次。</li><li><strong>待确认项不发明</strong>：档案序列化/OTA/SN 没确认就停。</li><li><strong>日志不记 payload/密钥</strong>：只记 opcode + 长度 + CRC。</li></ol>
+<h3 id="18-6-延伸阅读">18.6 延伸阅读</h3>
+<div class="table-wrap"><table><thead><tr><th>资料</th><th>用途</th></tr></thead><tbody><tr><td><code>架构规范.md</code> §5 / §7 / §13 / §14 / §17 / §18</td><td>契约与红线</td></tr><tr><td><code>docs/architecture-decision-records/0009-ble-generic-link-architecture.md</code></td><td>L1–L4 + 插件分层</td></tr><tr><td><code>docs/architecture-decision-records/0010-state-restoration-persistence.md</code></td><td>State Restoration</td></tr><tr><td><code>参考资源/nRF52832 弹道计算器 - 串口通讯协议说明书.pdf</code></td><td>字节级协议</td></tr><tr><td><code>docs/runbooks/ble-linking.md</code></td><td>新设备接入步骤</td></tr><tr><td><code>swift开发规范.md</code> §9 / §10 / §12 / §14</td><td>并发/错误/BLE/测试写法</td></tr><tr><td><code>项目施工维护指南.md</code> §3 / §8</td><td>功能卡/定位手册</td></tr><tr><td><code>参考资源/OTA_Updater_iOS/README.md</code></td><td>OTA 参考流程（不同协议）</td></tr><tr><td>Apple Core Bluetooth 文档</td><td>API 细节</td></tr><tr><td>Bluetooth Core Specification</td><td>协议原理（不需要通读）</td></tr></tbody></table></div>
+<hr>
+</section>
+
+    <section class="chapter" id="ch-appendix-a" aria-labelledby="ch-appendix-a-h">
+<h2 id="ch-appendix-a-h">附录 A：帧样例速查</h2>
+<h3 id="a-1-通用帧">A.1 通用帧</h3>
+<pre><code class="lang-text">A5 | CMD | LEN | DATA(LEN) | CRC_L | CRC_H</code></pre>
+<div class="table-wrap"><table><thead><tr><th>帧</th><th>Hex</th><th>说明</th></tr></thead><tbody><tr><td><code>GET_RESULT</code></td><td><code>A5 03 00 01 40</code></td><td>空 payload</td></tr><tr><td><code>GET_VERSION</code></td><td><code>A5 04 00 03 70</code></td><td>空 payload</td></tr><tr><td><code>ERROR(BUSY)</code></td><td><code>A5 FF 01 02 C1 A1</code></td><td>错误帧，状态 0x02</td></tr><tr><td><code>SET_DRAG_MODEL(G7)</code></td><td><code>A5 12 01 01 11 95</code></td><td>payload 1B</td></tr></tbody></table></div>
+<h3 id="a-2-就绪帧">A.2 就绪帧</h3>
+<pre><code class="lang-text">A5 | 04 | 44B result | CRC_L | CRC_H</code></pre>
+<ul class="l2"><li>总长 48；</li><li>第 2 字节是状态 <code>0x04</code>，不是 LEN；</li><li>CRC 范围 <code>04 + 44B</code>；</li><li>与 <code>GET_VERSION</code> 的 <code>0x04</code> 靠长度/CRC 仲裁。</li></ul>
+<h3 id="a-3-错误帧">A.3 错误帧</h3>
+<pre><code class="lang-text">A5 | FF | 01 | status | CRC_L | CRC_H</code></pre>
+<ul class="l2"><li>无回显命令码；</li><li>配给当前在途请求；</li><li>窗口必须为 1。</li></ul>
+<h3 id="a-4-crc-黄金向量">A.4 CRC 黄金向量</h3>
+<div class="table-wrap"><table><thead><tr><th>字节</th><th>CRC</th><th>线上</th></tr></thead><tbody><tr><td><code>03 00</code></td><td><code>0x4001</code></td><td><code>01 40</code></td></tr><tr><td><code>04 00</code></td><td><code>0x7003</code></td><td><code>03 70</code></td></tr><tr><td><code>FF 01 02</code></td><td><code>0xA1C1</code></td><td><code>C1 A1</code></td></tr><tr><td><code>12 01 01</code></td><td><code>0x9511</code></td><td><code>11 95</code></td></tr></tbody></table></div>
+<hr>
+</section>
+
+    <section class="chapter" id="ch-appendix-b" aria-labelledby="ch-appendix-b-h">
+<h2 id="ch-appendix-b-h">附录 B：参数速查</h2>
+<h3 id="b-1-扫描">B.1 扫描</h3>
+<div class="table-wrap"><table><thead><tr><th>参数</th><th>值</th></tr></thead><tbody><tr><td>Service UUID 过滤</td><td>必须</td></tr><tr><td>allowDuplicates</td><td>false</td></tr><tr><td>RSSI 平滑</td><td>EWMA α=0.3，窗口 1.5s（当前代码只实现 α，窗口待补）</td></tr><tr><td>发布节流</td><td>300ms</td></tr><tr><td>过期</td><td>6s</td></tr><tr><td>minRSSI / maxVisible</td><td>−90 / 30</td></tr><tr><td>前台扫描上限</td><td>60s</td></tr><tr><td>页面不可见</td><td>立即 stop</td></tr></tbody></table></div>
+<h3 id="b-2-重连">B.2 重连</h3>
+<div class="table-wrap"><table><thead><tr><th>参数</th><th>值</th></tr></thead><tbody><tr><td>base / 倍增 / 上限</td><td>500ms / ×2 / 30s</td></tr><tr><td>jitter</td><td>±25%</td></tr><tr><td>前台/后台次数</td><td>8 / 2</td></tr><tr><td>不重试</td><td>用户断开、永久错误、系统重置</td></tr></tbody></table></div>
+<h3 id="b-3-命令">B.3 命令</h3>
+<div class="table-wrap"><table><thead><tr><th>命令</th><th>超时</th><th>重试</th></tr></thead><tbody><tr><td>SET_PARAMS</td><td>500ms</td><td>3 次，400ms 退避</td></tr><tr><td>CALCULATE</td><td>500ms</td><td>3 次；BUSY 100ms ×3</td></tr><tr><td>GET_RESULT</td><td>1s</td><td>3 次</td></tr><tr><td>其它</td><td>500ms</td><td>3 次</td></tr></tbody></table></div>
+<h3 id="b-4-ota-待确认">B.4 OTA（待确认）</h3>
+<div class="table-wrap"><table><thead><tr><th>参数</th><th>值</th></tr></thead><tbody><tr><td>chunk</td><td>240B</td></tr><tr><td>window</td><td>4</td></tr><tr><td>timeout</td><td>500ms</td></tr><tr><td>单 chunk 重试</td><td><strong>冲突待决</strong>：§14 写 3；§5.3 写 5 / 150ms</td></tr><tr><td>进度</td><td>已确认字节</td></tr><tr><td>续传</td><td>ackedOffset</td></tr><tr><td>签名</td><td>Ed25519</td></tr><tr><td>校验</td><td>SHA-256 + 设备整包哈希</td></tr></tbody></table></div>
+<h3 id="b-5-缓冲">B.5 缓冲</h3>
+<div class="table-wrap"><table><thead><tr><th>流</th><th>策略</th></tr></thead><tbody><tr><td>命令响应</td><td>单值/无缓冲</td></tr><tr><td>状态</td><td>newest 32</td></tr><tr><td>传感器</td><td>newest 1</td></tr><tr><td>历史</td><td>unbounded + 分页</td></tr></tbody></table></div>
+<hr>
+</section>
+
+    <section class="chapter" id="ch-appendix-c" aria-labelledby="ch-appendix-c-h">
+<h2 id="ch-appendix-c-h">附录 C：FAQ</h2>
+<p><strong>Q1：nRF Connect 能看到设备，HLQLink 看不到？</strong> A：最常见是 Service UUID 没在广播/扫描响应里，或 UUID 写错/不完整；其次检查蓝牙权限、RSSI、60s 上限、设备是否已被其他手机连接。</p>
+<p><strong>Q2：连接成功但命令一直超时？</strong> A：先确认 <code>ready</code>（服务/特征/订阅）是否真的完成；再确认写的是 <code>command</code> 特征、帧头/CRC 正确、设备未授权（可能完全不响应）。不要先归因于信号。</p>
+<p><strong>Q3：为什么连上几秒就断？</strong> A：看 <code>DisconnectionReason</code>；常见是距离/干扰（supervisionTimeout）、设备被其他手机占用、固件复位、低电量、绑定冲突。</p>
+<p><strong>Q4：为什么 RSSI 不更新？</strong> A：<code>allowDuplicates=false</code> 时系统通常只回调一次；EWMA 没有新样本。要实时信号需重新评估该参数（走架构决策记录），不要在业务层私开。</p>
+<p><strong>Q5：为什么同一份代码，一台手机能写、另一台写超长？</strong> A：iOS 协商的 <code>maximumWriteValueLength</code> 不同；不能硬编码 20/185。连接后读值，按 <code>WriteStrategy</code> 分片。</p>
+<p><strong>Q6：结果解析成乱码？</strong> A：检查是不是把就绪帧当普通帧（48B、0x04、CRC 仲裁）；检查 float32 小端；检查 payload 长度 44。</p>
+<p><strong>Q7：为什么 <code>GET_VERSION</code> 和结果就绪帧都用 0x04？</strong> A：协议设计如此；靠帧形状（48B）和 CRC 仲裁。不要只按命令码判断。</p>
+<p><strong>Q8：为什么不能把 window 调大？</strong> A：协议没有请求 ID；错误帧 0xFF 没有命令码。多请求在途时无法配对。等固件支持序列号再调。</p>
+<p><strong>Q9：为什么重试后参数写了两遍？</strong> A：超时不代表设备没收到；重试可能重复执行。只重试幂等命令，使用幂等键/读回校验。</p>
+<p><strong>Q10：为什么后台不重连？</strong> A：检查 <code>bluetooth-central</code>、restore identifier、早期创建 central、先订阅再 start、是否被用户强杀、后台只允许 2 次、系统省电限制。注意：当前 App 还没把 <code>scenePhase</code> 接到 <code>setForeground(_:)</code>（§9.4），后台实际仍按 8 次执行，先确认接线再谈“2 次上限”。</p>
+<p><strong>Q11：为什么不能像经典蓝牙那样主动配对？</strong> A：iOS 没有公开 API；配对由访问受保护特征触发。应用层只能做自己的 SN 绑定。</p>
+<p><strong>Q12：为什么不能用 UUID 当设备 SN？</strong> A：<code>CBPeripheral.identifier</code> 每台手机独立，重装/换机变化；业务身份需要协议提供稳定 ID。当前 nRF52832 没有读 SN 命令。</p>
+<p><strong>Q13：为什么不用 JSON？</strong> A：固件资源受限、协议已定义固定布局、体积/解析/CRC 都更适合二进制。JSON 会增大包体和固件复杂度。</p>
+<p><strong>Q14：为什么写回显示 partial？</strong> A：设备可能只接受部分字段/钳位/断连；必须读回比对，展示未生效字段，提供重试/回滚。</p>
+<p><strong>Q15：为什么现在不做 OTA？</strong> A：产品 v3.0 无 OTA 屏；固件 A/B、abort、续传、签名未确认（§17#2/R-06）。先做接口预留/测试，不写生产 OTA。</p>
+<p><strong>Q16：为什么模拟器测不了 BLE？</strong> A：模拟器没有真实蓝牙硬件；CoreBluetooth 通常不可用。用真机做物理链路验证，逻辑用 Mock/回放。</p>
+<p><strong>Q17：<code>writeValue</code> 完成就代表设备执行成功吗？</strong> A：不代表。With Response 只代表 ATT 确认写入；业务成功要看响应帧/读回值。</p>
+<p><strong>Q18：为什么扫描要带 Service UUID？</strong> A：省电、隐私、避免无关设备；后台扫描也要求。代价是固件必须在广播里带该 UUID。</p>
+<hr>
+</section>
+
+    <section class="chapter" id="ch-appendix-d" aria-labelledby="ch-appendix-d-h">
+<h2 id="ch-appendix-d-h">附录 D：待确认项与风险映射</h2>
+<div class="table-wrap"><table><thead><tr><th>事项</th><th>权威口径</th><th>风险/前置</th><th>当前状态</th><th>正确动作</th></tr></thead><tbody><tr><td>帧协议</td><td>架构 §17#1 / ADR 0009 / <code>C-BLE-FRAME</code> v2</td><td><code>R-01</code>（已关闭）</td><td><strong>已确认</strong>（说明书 V2.0）</td><td>按 PDF/代码实现；边界真机验证</td></tr><tr><td>档案序列化</td><td>架构 §17#1</td><td><code>R-02</code></td><td>待确认</td><td>不实现 <code>ProfileCodec</code> 生产；不发明命令</td></tr><tr><td>黄金值</td><td>架构 §17#3</td><td><code>R-03</code></td><td>待确认</td><td>不把弹道精度当已验收</td></tr><tr><td>设备内置解算</td><td>架构 §17#4</td><td>—</td><td>待确认</td><td><code>source</code> 默认值/写回必要性待定</td></tr><tr><td>云同步</td><td>架构 §17#5 / ADR 0003</td><td><code>R-04</code></td><td>已决：一期本地权威</td><td>NetworkKit 只做账户</td></tr><tr><td>真机池</td><td>架构 §17#6</td><td>—</td><td>待确认</td><td>不把模拟器当验收</td></tr><tr><td>OTA</td><td>架构 §17#2 / §14</td><td><code>R-06</code></td><td>待确认</td><td>不写生产 OTA；只做预留/测试</td></tr><tr><td>设备 SN</td><td>架构 §5.12</td><td>—</td><td>unresolved</td><td>不用 UUID 冒充；等固件命令</td></tr><tr><td>SecureChannel</td><td>架构 §13</td><td>—</td><td>预留未启用</td><td>不假设加密；不记密钥</td></tr><tr><td>PDF 导出</td><td><code>R-05</code></td><td>—</td><td>打开</td><td>与 BLE 无关，但同属发版风险</td></tr></tbody></table></div>
+<blockquote class="lede"><p><strong>R-01 / R-02 不要混</strong>：<code>R-01</code> 是帧协议，已关闭；档案序列化是 <code>R-02</code>，仍待确认。旧版本文档曾把两者混在 <code>R-01</code>，读到时以本表为准。</p></blockquote>
+<hr>
+</section>
+
+    <section class="chapter" id="ch-appendix-e" aria-labelledby="ch-appendix-e-h">
+<h2 id="ch-appendix-e-h">附录 E：练习答案</h2>
+<h3 id="e-1-2-7">E.1 §2.7</h3>
+<ol><li>连接成功只建立链路；还要发现服务/特征、订阅通知，才 <code>ready</code>。</li><li>不代表。With Response 只代表 ATT 确认写入；业务结果看响应帧/读回。</li><li>系统交还的是已建立连接；再 connect 会重复/错乱。应重设 delegate、重新 discover、重新订阅。</li><li><code>willRestoreState</code> 可能在订阅前发出，恢复事件丢失；后台恢复失败。</li><li>1.5s 是扫描首结果目标；8s 是单次 connect 超时；两者约束不同阶段。</li></ol>
+<h3 id="e-2-4-9">E.2 §4.9</h3>
+<ol><li>Service UUID 不在广播；UUID 写错；未授权/蓝牙关闭；RSSI 低于 -90；已被其他手机连接；超过 60s。</li><li><code>allowDuplicates=false</code> 只回调一次，没有新 RSSI 样本；要实时信号需允许重复上报（走架构决策记录），并接受功耗。</li><li>不是 bug；UUID 是每台手机本地的，换机/重装会变；业务身份需要 SN。</li><li><code>minRSSI</code> 过滤太远；<code>maxVisible</code> 限制列表长度；副作用是近处设备多时可能截断、边缘设备被隐藏。</li><li>通常可以（iOS 主动扫描会拿 Scan Response），但不要把“通常”当保证；最稳妥是主广播也带 Service UUID。</li></ol>
+<h3 id="e-3-6-9">E.3 §6.9</h3>
+<ol><li>81B / 20B → 5 片：20+20+20+20+1。</li><li>48B / 20B → 3 片：20+20+8。</li><li>只代表 ATT 写入确认；设备业务是否执行要看响应帧/读回。</li><li>第一次返回 <code>nil</code>（不足 5 字节），不消费；第二次凑齐后返回 <code>GET_RESULT</code> 帧。</li><li>无界缓冲会积压旧响应/内存增长；命令响应应单值/无缓冲。</li><li><code>canSendWriteWithoutResponse == false</code> 时，等 <code>peripheralIsReady</code>，不要忙等。</li></ol>
+<h3 id="e-4-7-14">E.4 §7.14</h3>
+<ol><li><code>0xA5</code>。</li><li><code>0xFF</code>，错误帧。</li><li><code>0x01</code>。</li><li><code>0x02</code>，<code>BUSY</code>。</li><li><code>FF 01 02</code>，CRC <code>0xA1C1</code>，线上 <code>C1 A1</code>。</li><li>当前在途请求（窗口 1）。</li></ol>
+<h3 id="e-5-综合题">E.5 综合题</h3>
+<ol><li><strong>为什么 <code>SET_PARAMS</code> 81B，而参数包是 76B？</strong> 因为帧头 3B + CRC 2B = 5B。</li><li><strong>为什么 <code>GET_RESULT</code> 响应不是 0x03？</strong> 协议用 0x04 表示结果就绪；靠 48B/CRC 与 <code>GET_VERSION</code> 区分。</li><li><strong>为什么 <code>windowSize=1</code>？</strong> 没有请求 ID；错误帧无命令码；多请求无法配对。</li><li><strong>为什么重连要 jitter？</strong> 避免多设备同时重连造成惊群。</li><li><strong>为什么写回要读回？</strong> 设备可能钳位/拒绝/部分成功；只有读回才能确认生效。</li></ol>
+<hr>
+</section>
+
+    <section class="chapter" id="ch-appendix-f" aria-labelledby="ch-appendix-f-h">
+<h2 id="ch-appendix-f-h">附录 F：维护与变更记录</h2>
+<h3 id="f-1-这份文档什么时候要改">F.1 这份文档什么时候要改</h3>
+<div class="table-wrap"><table><thead><tr><th>变更</th><th>要改哪里</th></tr></thead><tbody><tr><td>协议帧/命令/字段变化</td><td>§7、附录 A/B、黄金向量、<code>C-BLE-FRAME</code></td></tr><tr><td>扫描/重连/超时参数变化</td><td>§4.6、§8.5、§9.2、附录 B</td></tr><tr><td>状态机/迁移变化</td><td>§5.4、§18.2、状态机测试</td></tr><tr><td>BLEKit 文件/类型改名</td><td>§0.5、§3.9、§5.7、§6.7、§17 落点</td></tr><tr><td>OTA 固件确认</td><td>§12、附录 B.4、附录 D</td></tr><tr><td>档案序列化确认</td><td>§13、附录 D</td></tr><tr><td>设备 SN 命令落地</td><td>§4.7、§5.12、§11.6、附录 D</td></tr><tr><td>安全/配对方案变化</td><td>§10、附录 D</td></tr><tr><td>产品屏幕/流程变化</td><td>§5.9、§9.3（只改映射，不复制产品文档）</td></tr></tbody></table></div>
+<h3 id="f-2-维护规则">F.2 维护规则</h3>
+<ol><li><strong>不复制真源</strong>：协议字节以 PDF/代码为准，架构契约以 <code>架构规范.md</code> 为准；本文只解释和索引。</li><li><strong>待确认项必须标日期/出处</strong>：§17 编号、风险 ID、ADR 编号。</li><li><strong>代码落点用路径/类型名</strong>，不用行号；文件改名时同步更新。</li><li><strong>图必须能渲染</strong>：Mermaid 语法、箭头、节点名；改完在 GitHub/预览里看一遍。</li><li><strong>代码块必须闭合</strong>：每次改完检查 fence 数量。</li><li><strong>链接必须可达</strong>：相对路径、文件名大小写、中文文件名。</li><li><strong>同 PR 更新</strong>：协议/代码变更时，本文与测试/功能卡一起改。</li></ol>
+<details class="quiz"><summary>F.3 自检清单</summary>
+<ul class="l2"><li>[ ] 事实分级标记是否清楚？</li><li>[ ] 待确认项是否仍标“待确认”，没有写成已实现？</li><li>[ ] 命令/字段/CRC 与代码/PDF 一致？</li><li>[ ] 状态迁移表与 <code>CentralGateway.isLegal</code> 一致？</li><li>[ ] 扫描/重连/超时参数与架构一致？</li><li>[ ] 文件路径/类型名存在？</li><li>[ ] Mermaid 能渲染？</li><li>[ ] 代码 fence 成对？</li><li>[ ] 链接可达？</li><li>[ ] 没有把 payload/密钥写进示例日志？</li></ul>
+</details>
+<h3 id="f-4-变更记录">F.4 变更记录</h3>
+<div class="table-wrap"><table><thead><tr><th>版本</th><th>日期</th><th>变更</th></tr></thead><tbody><tr><td>v1.0</td><td>2026-12-02</td><td>首版：BLE 心智模型、生命周期、GATT、扫描、连接、数据链路、帧协议、CommandBus、重连/后台、安全、设备差异、OTA、写回、诊断、测试、性能、难点、术语与附录</td></tr></tbody></table></div>
+<hr>
+<blockquote class="lede"><p><strong>最后一句</strong>：BLE 的复杂度不在“连上”，而在“连上之后还能解释每一帧、每一次断连、每一次重试”。HLQLink 的分层不是为了好看，是为了让每个问题都能落到某一层、拿到证据、写成测试。遇到不确定的协议细节，停下来确认，不要用代码猜。</p></blockquote>
+</section>
+
+  </main>
+</div>
+
+<footer class="layout" style="border-top:1px solid var(--rule);color:var(--muted);font-size:.82rem">
+  <span>风格：知识图谱 · 三模式 · 用途：知识文档 · 单文件自包含，无外部请求</span>
+</footer>
+
+<script>
+(function () {
+  var KEY = 'docforge:' + location.pathname
+  var body = document.body
+  var buttons = Array.prototype.slice.call(document.querySelectorAll('[data-mode-btn]'))
+  var chapters = Array.prototype.slice.call(document.querySelectorAll('.chapter'))
+  var tocLinks = Array.prototype.slice.call(document.querySelectorAll('.toc a'))
+  var progress = document.getElementById('progress')
+  var label = document.querySelector('[data-progress-label]')
+  var i = 0
+
+  // ── 阅读位置记忆：滚动位置 + 当前章节，本地保存，下次打开自动回到上次位置 ──
+  var POS = KEY + ':pos'
+  var currentId = chapters.length ? chapters[0].id : ''
+  var posTimer = null
+
+  function readPos() {
+    try { return JSON.parse(localStorage.getItem(POS) || 'null') } catch (e) { return null }
+  }
+  function writePos() {
+    if (body.dataset.mode === 'deck') return
+    try {
+      localStorage.setItem(POS, JSON.stringify({
+        y: Math.round(window.scrollY),
+        id: currentId,
+        total: chapters.length
+      }))
+    } catch (e) {}
+  }
+  function schedulePos() {
+    if (posTimer) return
+    posTimer = setTimeout(function () { posTimer = null; writePos() }, 400)
+  }
+
+  function setMode(mode, remember) {
+    body.dataset.mode = mode
+    buttons.forEach(function (b) { b.setAttribute('aria-pressed', String(b.dataset.modeBtn === mode)) })
+    if (remember) { try { localStorage.setItem(KEY + ':mode', mode) } catch (e) {} }
+    if (mode === 'deck') show(0)
+  }
+  function show(index) {
+    i = Math.max(0, Math.min(chapters.length - 1, index))
+    chapters.forEach(function (c, n) { c.classList.toggle('is-current', n === i) })
+    if (chapters[i]) chapters[i].scrollIntoView({ block: 'start', behavior: 'smooth' })
+  }
+  function doneSet() {
+    try { return new Set(JSON.parse(localStorage.getItem(KEY + ':done') || '[]')) } catch (e) { return new Set() }
+  }
+  function paintDone() {
+    var set = doneSet()
+    if (label) label.textContent = '已学 ' + set.size + ' / ' + chapters.length
+  }
+
+  buttons.forEach(function (b) {
+    b.addEventListener('click', function () { setMode(b.dataset.modeBtn, true) })
+  })
+
+  document.addEventListener('keydown', function (e) {
+    if (body.dataset.mode !== 'deck') { if (e.key === 'Escape') setMode('atlas', true); return }
+    if (e.key === 'ArrowRight' || e.key === ' ' || e.key === 'PageDown') { e.preventDefault(); show(i + 1) }
+    if (e.key === 'ArrowLeft' || e.key === 'PageUp') { e.preventDefault(); show(i - 1) }
+    if (e.key === 'Home') { e.preventDefault(); show(0) }
+    if (e.key === 'End') { e.preventDefault(); show(chapters.length - 1) }
+    if (e.key === 'Escape') setMode('atlas', true)
+  })
+
+  var tocNav = document.querySelector('[data-toc-nav]')
+
+  function setCurrent(id) {
+    currentId = id
+    schedulePos()
+    tocLinks.forEach(function (a) {
+      var on = a.getAttribute('href') === '#' + id
+      a.setAttribute('aria-current', String(on))
+      if (on && tocNav && tocNav.scrollWidth > tocNav.clientWidth) {
+        // 胶囊条里把当前项滚进可视区，避免"当前在哪"看不见
+        var left = a.offsetLeft - tocNav.clientWidth / 2 + a.offsetWidth / 2
+        tocNav.scrollTo({ left: Math.max(0, left), behavior: 'smooth' })
+      }
+    })
+  }
+
+  tocLinks.forEach(function (a) {
+    a.addEventListener('click', function (event) {
+      var id = a.getAttribute('href').slice(1)
+      var target = document.getElementById(id)
+      if (!target) return
+      event.preventDefault()
+      target.scrollIntoView({ block: 'start', behavior: 'smooth' })
+      setCurrent(id)
+      if (history.replaceState) history.replaceState(null, '', '#' + id)
+    })
+  })
+
+  if ('IntersectionObserver' in window) {
+    var io = new IntersectionObserver(function (entries) {
+      entries.forEach(function (entry) { if (entry.isIntersecting) setCurrent(entry.target.id) })
+    }, { rootMargin: '-18% 0px -72% 0px' })
+    chapters.forEach(function (c) { io.observe(c) })
+  }
+
+  window.addEventListener('scroll', function () {
+    var max = document.documentElement.scrollHeight - window.innerHeight
+    if (progress) progress.style.width = (max > 0 ? (window.scrollY / max) * 100 : 0) + '%'
+    schedulePos()
+  }, { passive: true })
+
+  var resumeBar = document.querySelector('[data-resume]')
+  var resumeText = document.querySelector('[data-resume-text]')
+  var resumeTop = document.querySelector('[data-resume-top]')
+  var resumeClose = document.querySelector('[data-resume-close]')
+
+  function hideResume() { if (resumeBar) resumeBar.hidden = true }
+
+  function offerResume() {
+    if (!resumeBar) return
+    var pos = readPos()
+    if (!pos || !pos.y || pos.y < 240) return
+    // 带锚点进来时以锚点为准；deck 模式不分页滚动，不恢复。
+    if (location.hash && document.getElementById(location.hash.slice(1))) return
+    if (body.dataset.mode === 'deck') return
+    var target = pos.id ? document.getElementById(pos.id) : null
+    var title = ''
+    if (target) {
+      var h = target.querySelector('h2')
+      title = (h ? h.textContent : target.textContent).trim()
+      if (title.length > 30) title = title.slice(0, 30) + '…'
+    }
+    if (resumeText) {
+      resumeText.textContent = title
+        ? '上次读到「' + title + '」，已回到该位置'
+        : '已回到上次阅读位置'
+    }
+    window.scrollTo({ top: pos.y, behavior: 'auto' })
+    resumeBar.hidden = false
+    // 字体/图片加载会改变高度，稍后再校正一次。
+    setTimeout(function () { window.scrollTo({ top: pos.y, behavior: 'auto' }) }, 80)
+  }
+
+  if (resumeClose) resumeClose.addEventListener('click', hideResume)
+  if (resumeTop) resumeTop.addEventListener('click', function () {
+    hideResume()
+    currentId = chapters.length ? chapters[0].id : ''
+    try { localStorage.setItem(POS, JSON.stringify({ y: 0, id: currentId, total: chapters.length })) } catch (e) {}
+    window.scrollTo({ top: 0, behavior: 'smooth' })
+  })
+
+  var saved = null
+  try { saved = localStorage.getItem(KEY + ':mode') } catch (e) {}
+  var fromUrl = new URLSearchParams(location.search).get('mode')
+  setMode(fromUrl || saved || 'atlas', false)
+  paintDone()
+  offerResume()
+})();
+</script>
+</body>
+</html>
